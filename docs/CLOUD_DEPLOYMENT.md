@@ -14,6 +14,12 @@
 
 管理员密钥、数据库连接、HMAC/AES 密钥和 GitHub 调度 token 保存在本地 `private/` 以及对应平台 Secrets 中，不在本页或 Git 仓库公开。
 
+## 2026-12-04 第三十一次发布：节点列表超时恢复
+
+- 发布 API Worker `61e31e15-6c7e-4b3b-96d5-76e458747d1b`，源码 `2623e9a`，生产 schema `0028_node_classification`，Pages 继续使用 `c120925`。[main CI](https://github.com/Samiya321/nodema/actions/runs/47196259612)
+- Pages 和 Worker 的默认节点查询在约 15 秒时返回 `DATABASE_QUERY_FAILED`（503）。相同的 SQL 在生产以 API 角色只读执行 50 行，返回需 18.1 秒。另一轮采样观察到查询等待 `DataFileRead`。本次仅将 `GET /api/nodes` 的客户端查询时限设为 50 秒。[Hyperdrive 查询限制](https://developers.cloudflare.com/hyperdrive/platform/limits/)
+- 本机隔离 PostgreSQL 上 41 项 Worker 回归通过，另在真实连接路径模拟 16 秒查询并得到 200。生产 Pages 健康 200，匿名节点请求 401，登录和认证 readiness 200。使用 Dashboard 登录会话读取前两页均返回 200，各 50 条，耗时 43.3 秒、38.8 秒。Worker 直连默认首页为 200，耗时 33.0 秒。Pages「全部状态」首页为 200，返回 50 条，端到端耗时 50.2 秒。生产节点查询延迟仍偏高。
+
 ## 2026-11-28 第三十次发布：Dashboard 界面与交互优化
 
 - 本次仅发布 Pages，部署 ID `ddb0d42f-fd42-4790-8f6a-f7e135cecaf3`，源码 `c120925`。API Worker 仍为 `97dfbdb7-fa2f-44c7-979e-918a30e31504`，schema 仍为 `0028_node_classification`。[Pages 部署](https://ddb0d42f.nodema-dashboard.pages.dev) · [main CI](https://github.com/Samiya321/nodema/actions/runs/46081562340)

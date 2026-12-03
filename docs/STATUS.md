@@ -2,6 +2,11 @@
 
 新会话/其他 agent 先读 [接管指南](HANDOFF.md)；生产操作和凭据读取边界见 [生产操作手册](PRODUCTION_OPERATIONS.md)。
 
+## 2026-12-04 节点列表超时恢复
+
+- 默认「可用节点」列表在生产复现 `DATABASE_QUERY_FAILED`（HTTP 503），同时 Pages、Worker 和认证 readiness 正常。用 API 数据库角色只读执行相同的 50 行查询耗时 18.1 秒，超过原来的 15 秒，后续采样观察到数据文件读取等待。
+- API Worker `2623e9a` 将 `GET /api/nodes` 的查询时限调至 50 秒。生产 schema 为 `0028_node_classification`。生产 Dashboard 登录会话的默认列表第一页和第二页均返回 HTTP 200，各 50 条，耗时分别为 43.3 秒和 38.8 秒。磁盘读取导致的慢响应仍待优化。[发布记录](CLOUD_DEPLOYMENT.md#2026-12-04-第三十一次发布节点列表超时恢复)
+
 ## 2026-11-28 Dashboard 页面布局、交互与视觉优化
 
 - 已发布 Pages `ddb0d42f-fd42-4790-8f6a-f7e135cecaf3`，源码 `c120925`，生产 schema 保持 `0028_node_classification`，API Worker 与 Echo 未变更。[发布记录](CLOUD_DEPLOYMENT.md#2026-11-28-第三十次发布dashboard-界面与交互优化) · [main CI](https://github.com/Samiya321/nodema/actions/runs/46081562340)
