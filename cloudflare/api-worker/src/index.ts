@@ -226,6 +226,7 @@ export async function handle(
     const url = new URL(request.url),
       path = url.pathname,
       method = request.method;
+    const isNodeList = path === "/api/nodes" && method === "GET";
     if (path === "/api/health" && method === "GET")
       return json({ status: "ok" });
     const subscription = /^\/subscriptions\/([^/]+)$/.exec(path);
@@ -276,7 +277,9 @@ export async function handle(
       db = new Client({
         connectionString: env.HYPERDRIVE.connectionString,
         connectionTimeoutMillis: 10000,
-        query_timeout: 15000,
+        // The list computes the page and filter totals together. Allow for cold
+        // database reads while keeping the deadline below Hyperdrive's 60 s cap.
+        query_timeout: isNodeList ? 50000 : 15000,
       });
       try {
         await db.connect();
@@ -470,7 +473,7 @@ export async function handle(
           )[0] ?? null,
       });
     }
-    if (path === "/api/nodes" && method === "GET") {
+    if (isNodeList) {
       // The list serves a bounded dashboard page; compact remains for grouped views.
       const view = url.searchParams.get("view") ?? "full";
       if (!["full", "compact", "dashboard", "ids"].includes(view))
