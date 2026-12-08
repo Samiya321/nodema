@@ -8,11 +8,22 @@
 | API | https://nodema-api.simb.workers.dev；管理接口需要管理员鉴权 |
 | Echo | https://nodema-echo.simb.workers.dev；仅返回调用者的观测信息 |
 | 源码 | https://github.com/Samiya321/nodema |
-| 数据库 | 自建 PostgreSQL 17.12，用户指定云主机，目录 `/root/nodema-postgres`；当前 schema `0028_node_classification`。旧 Neon 项目已删除 |
+| 数据库 | 自建 PostgreSQL 17.12，用户指定云主机，目录 `/root/nodema-postgres`。当前 schema `0029_maintenance_performance`。旧 Neon 项目已删除 |
 | API 数据库权限 | 独立角色，授予业务 DML；数据库迁移使用单独的 owner 连接 |
 | Hyperdrive | 经 Workers VPC 和 Cloudflare Tunnel 连接本机数据库；禁用查询缓存，源站连接数限制 5 |
 
 管理员密钥、数据库连接、HMAC/AES 密钥和 GitHub 调度 token 保存在本地 `private/` 以及对应平台 Secrets 中，不在本页或 Git 仓库公开。
+
+## 2026-12-08 第三十二次发布：日检发布和归档恢复
+
+- API Worker `c407fdbf-ac3d-4b53-ba85-e0af76b3aabc`，源码 `000198f`，数据库 `0029_maintenance_performance`。Pages 继续使用 `c120925`，Echo 沿用现有部署。日检结果读取补丁 `37f50e2` 通过默认分支供 Actions 使用。[基础变更 CI](https://github.com/Samiya321/nodema/actions/runs/48023158495) · [最终 main CI](https://github.com/Samiya321/nodema/actions/runs/48024036519)
+- 发布前新生成加密备份，在本机独立 PG17 恢复，核对加密及指纹密钥，验证迁移往返。隔离副本 15 个逾期批次清理约 38 万条旧结果，节点数量及累计计数保持一致。483 项 Python、41 项 Worker、12 项 Dashboard 与 3 项 Echo 检查通过，读取补丁另外通过 33 项日检和恢复回归。
+- 发布后 Pages 和 Worker 健康、匿名 401、认证 readiness 通过。Cloudflare API 确认已开启查询字符串脱敏，实时日志使用合成查询参数核对，`api_request` 只显示固定路由和状态，查询参数未出现。来源预计重试时间线上核对为 02:30。
+- 首次补跑仍卡在读取结果。线上只读 `EXPLAIN` 将该批次中的 26,117 条结果估计为 1 条并选用会重复扫描的嵌套连接。修复后使用原批次，不再启动检测分片，读取结果 5.48 秒，状态和日统计 85.53 秒，七天汇总 24.42 秒，发布事务共 130.38 秒。生产批次 `COMPLETED`，后续等级和订阅步骤均成功。[首次补跑](https://github.com/Samiya321/nodema/actions/runs/48023162032) · [成功补跑](https://github.com/Samiya321/nodema/actions/runs/48024063245)
+- 发布后节点列表默认返回 2,125 个可用节点，首页单次约 3.09 秒，全部状态首页在同轮抽样约 13.77 秒。隔离测试中的排序候选改法对全部状态无稳定提速。通过新增路由日志继续定位耗时。
+- 新版备份转储步骤耗时 241 秒，17:02 上传约 165 MB 的有效加密产物。新备份在独立 GitHub Runner 的临时 PG17 完成恢复、存储密钥检查和只读角色验收。[加密备份](https://github.com/Samiya321/nodema/actions/runs/48024647824) · [隔离恢复](https://github.com/Samiya321/nodema/actions/runs/48025395480)
+- 生产归档在新备份产出后成功，清理 15 个批次的 380,605 条过期检测结果，归档后过期完整批次积压为零。新版巡检只读判定无告警、无补跑项。[生产归档](https://github.com/Samiya321/nodema/actions/runs/48025388627)
+- PostgreSQL Unix socket 健康检查已写入主机 Compose 文件并通过配置校验，现场命令返回 `1`。现有数据库容器在下次计划内重建时启用该检查。
 
 ## 2026-12-04 第三十一次发布：节点列表超时恢复
 

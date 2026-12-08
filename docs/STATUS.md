@@ -2,6 +2,12 @@
 
 新会话/其他 agent 先读 [接管指南](HANDOFF.md)；生产操作和凭据读取边界见 [生产操作手册](PRODUCTION_OPERATIONS.md)。
 
+## 2026-12-08 日检发布和归档修复
+
+- 生产 schema `0029_maintenance_performance`，API Worker 源码 `000198f`，日检结果读取 `37f50e2`。日检按已完成节点一次读取末次尝试，批量写入、七天汇总和命名继续在原子发布事务中执行。原 12 月 8 日批次 26,117 个节点已发布，收尾事务约 130 秒，原分片全部复用。来源预计重试时间已校正为 02:30。[生产日检](https://github.com/Samiya321/nodema/actions/runs/48024063245) · [main CI](https://github.com/Samiya321/nodema/actions/runs/48024036519)
+- 归档添加外键索引并分批提交，生产成功清理 15 个逾期批次的 380,605 条旧检测结果，逾期完整批次积压为零。备份转储时限调整为 12 分钟，补充连续失败或长期无归档成功告警。新版加密备份成功，随后在隔离 PostgreSQL 17 恢复。新版巡检只读判定无告警和补跑项。[生产归档](https://github.com/Samiya321/nodema/actions/runs/48025388627) · [生产备份](https://github.com/Samiya321/nodema/actions/runs/48024647824) · [隔离恢复](https://github.com/Samiya321/nodema/actions/runs/48025395480)
+- 默认可用列表恢复返回 2,125 个节点，首页抽样 3.09–6.32 秒。全部状态首页仍有慢查询，启用脱敏路由日志观测。PostgreSQL Unix socket 健康检查已写入生产 Compose 配置，将随下次计划内重建生效。[发布记录](CLOUD_DEPLOYMENT.md#2026-12-08-第三十二次发布日检发布和归档恢复)
+
 ## 2026-12-08 生产只读巡检
 
 ### 线上运行与日志
