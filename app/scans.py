@@ -949,34 +949,23 @@ class ScanService:
                 .where(ScanItem.scan_run_id == run_id, ScanItem.status != "DONE")
             )
             incomplete = [s.shard_no for s in shards if s.status != "COMPLETED"]
-            latest = (
-                sa.select(TestResult.node_id, sa.func.max(TestResult.attempt_no).label("attempt"))
-                .join(
-                    ScanItem,
-                    sa.and_(
-                        ScanItem.scan_run_id == TestResult.scan_run_id,
-                        ScanItem.node_id == TestResult.node_id,
-                    ),
-                )
-                .where(TestResult.scan_run_id == run_id, ScanItem.status == "DONE")
-                .group_by(TestResult.node_id)
-                .subquery()
-            )
-            # Only the columns _publish reads: the JSON metadata (~1 KB a row) stays in
-            # the database, which keeps the daily finalize off the Neon transfer budget.
+            # Read the newest attempt for each completed item in one pass. Joining a
+            # separate aggregate back to the history can multiply the scans when
+            # PostgreSQL has yet to analyze results for the newest run.
             with _publication_stage("read_results", report):
                 results = session.scalars(
                     sa.select(TestResult)
                     .options(load_only(*PUBLISH_COLUMNS, raiseload=True))
                     .join(
-                        latest,
+                        ScanItem,
                         sa.and_(
-                            TestResult.node_id == latest.c.node_id,
-                            TestResult.attempt_no == latest.c.attempt,
+                            ScanItem.scan_run_id == TestResult.scan_run_id,
+                            ScanItem.node_id == TestResult.node_id,
                         ),
                     )
-                    .where(TestResult.scan_run_id == run_id)
-                    .order_by(TestResult.node_id)
+                    .where(TestResult.scan_run_id == run_id, ScanItem.status == "DONE")
+                    .prefix_with("DISTINCT ON (test_results.node_id)", dialect="postgresql")
+                    .order_by(TestResult.node_id, TestResult.attempt_no.desc())
                 ).all()
             if incomplete or pending:
                 run.status = (
