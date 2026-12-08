@@ -5,8 +5,10 @@ import hmac
 import json
 import logging
 import math
+import re
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from queue import Queue
 from uuid import UUID, uuid4
@@ -69,6 +71,7 @@ SCOPES = ("ALL", "SELF_HOSTED", "AIRPORT")
 # for real results' GeoIP/probe metadata: test result + scan item, and a daily stats row.
 DETAIL_BYTES = 1100
 STATS_BYTES = 150
+HISTORY_DELETE_BATCH_SIZE = 2000
 # Single definition shared with the dashboard/export catalog (nodema_catalog_base).
 node_scope = sa.table(
     "nodema_node_scope",
@@ -91,6 +94,25 @@ def scope_clause(scope="ALL"):
 
 def _elapsed_ms(started):
     return max(0, round((time.monotonic() - started) * 1000))
+
+
+@contextmanager
+def _publication_stage(name, report):
+    if report is None:
+        yield
+        return
+    started = time.monotonic()
+    report({"stage": name, "status": "started"})
+    try:
+        yield
+    except Exception as error:
+        event = {"stage": name, "status": "failed", "elapsed_ms": _elapsed_ms(started)}
+        sqlstate = getattr(getattr(error, "orig", None), "sqlstate", None)
+        if isinstance(sqlstate, str) and re.fullmatch(r"[A-Z0-9]{5}", sqlstate):
+            event["sqlstate"] = sqlstate
+        report(event)
+        raise
+    report({"stage": name, "status": "completed", "elapsed_ms": _elapsed_ms(started)})
 
 
 class _Batching:
@@ -911,8 +933,8 @@ class ScanService:
                 checker.close()
             Usage(self.sessions).best_effort(owner, "CHECK", **usage(outcome))
 
-    def finalize(self, run_id):
-        with self.sessions.begin() as session:
+    def finalize(self, run_id, *, report=None):
+        with _publication_stage("transaction", report), self.sessions.begin() as session:
             run = session.scalar(sa.select(ScanRun).where(ScanRun.id == run_id).with_for_update())
             if run is None:
                 raise AssetError("SCAN_NOT_FOUND")
@@ -942,19 +964,20 @@ class ScanService:
             )
             # Only the columns _publish reads: the JSON metadata (~1 KB a row) stays in
             # the database, which keeps the daily finalize off the Neon transfer budget.
-            results = session.scalars(
-                sa.select(TestResult)
-                .options(load_only(*PUBLISH_COLUMNS, raiseload=True))
-                .join(
-                    latest,
-                    sa.and_(
-                        TestResult.node_id == latest.c.node_id,
-                        TestResult.attempt_no == latest.c.attempt,
-                    ),
-                )
-                .where(TestResult.scan_run_id == run_id)
-                .order_by(TestResult.node_id)
-            ).all()
+            with _publication_stage("read_results", report):
+                results = session.scalars(
+                    sa.select(TestResult)
+                    .options(load_only(*PUBLISH_COLUMNS, raiseload=True))
+                    .join(
+                        latest,
+                        sa.and_(
+                            TestResult.node_id == latest.c.node_id,
+                            TestResult.attempt_no == latest.c.attempt,
+                        ),
+                    )
+                    .where(TestResult.scan_run_id == run_id)
+                    .order_by(TestResult.node_id)
+                ).all()
             if incomplete or pending:
                 run.status = (
                     "ENVIRONMENT_ERROR"
@@ -968,22 +991,25 @@ class ScanService:
                 # Positive evidence is never caused by a broken Runner, so confirmed
                 # successes become visible now. Failures wait for a complete batch so an
                 # environment fault can never publish a batch of DOWN nodes.
-                self._publish(session, run, [r for r in results if r.status in ("UP", "DEGRADED")])
+                self._publish(
+                    session, run, [r for r in results if r.status in ("UP", "DEGRADED")], report
+                )
                 return self._run_dto(run)
             if len(results) != run.node_count:
                 raise AssetError("SCAN_RESULT_MISSING")
             # Runner summaries only aggregate completed batches: mark it before publishing.
             run.status, run.error_summary = "COMPLETED", {}
             run.finished_at = run.finished_at or now()
-            self._publish(session, run, results)
+            self._publish(session, run, results, report)
             return self._run_dto(run)
 
-    def _publish(self, session, run, results):
+    def _publish(self, session, run, results, report=None):
         if not results:
             return
-        session.execute(
-            sa.text("SELECT pg_advisory_xact_lock(hashtext('nodema_shared_credentials'))")
-        )
+        with _publication_stage("classification_lock", report):
+            session.execute(
+                sa.text("SELECT pg_advisory_xact_lock(hashtext('nodema_shared_credentials'))")
+            )
         current_rows, stat_rows = [], []
         for result in results:
             if result.status not in TERMINAL:
@@ -1030,8 +1056,24 @@ class ScanService:
                 "avg_http_duration_ms": result.http_duration_ms,
             }
             stat_rows.append(stats)
-        for offset in range(0, len(current_rows), 250):
-            statement = insert(NodeCurrentStatus).values(current_rows[offset : offset + 250])
+        with _publication_stage("write_status_and_daily_stats", report):
+            self._write_observations(session, current_rows, stat_rows)
+            session.flush()
+        with _publication_stage("refresh_runner_summaries", report):
+            session.execute(
+                sa.text("SELECT nodema_refresh_runner_summaries(CAST(:ids AS uuid[]))"),
+                {"ids": [r.node_id for r in results]},
+            )
+        # Exit countries just changed: relay entries may now qualify as airport nodes.
+        with _publication_stage("classify_shared_credentials", report):
+            session.execute(sa.text("SELECT nodema_mark_shared_credentials()"))
+        with _publication_stage("assign_names", report):
+            session.execute(sa.text("SELECT nodema_assign_names()"))
+
+    def _write_observations(self, session, current_rows, stat_rows):
+        batch_size = 1000  # Stay below PostgreSQL's bind limit while reducing SSH round trips.
+        for offset in range(0, len(current_rows), batch_size):
+            statement = insert(NodeCurrentStatus).values(current_rows[offset : offset + batch_size])
             excluded = statement.excluded
             updates = {key: excluded[key] for key in current_rows[0] if key != "node_id"}
             updates["last_success_at"] = sa.func.coalesce(
@@ -1107,7 +1149,7 @@ class ScanService:
                     where=NodeCurrentStatus.last_checked_at < excluded.last_checked_at,
                 )
             )
-            stats = insert(NodeDailyStats).values(stat_rows[offset : offset + 250])
+            stats = insert(NodeDailyStats).values(stat_rows[offset : offset + batch_size])
             # Several runs (or a partial then complete publication) can touch one day.
             # GREATEST keeps it idempotent and a day with any success stays available.
             merged = {
@@ -1127,15 +1169,6 @@ class ScanService:
                     set_=merged,
                 )
             )
-        session.flush()
-        session.execute(
-            sa.text("SELECT nodema_refresh_runner_summaries(CAST(:ids AS uuid[]))"),
-            {"ids": [r.node_id for r in results]},
-        )
-        # Exit countries just changed: relay entries (one credential, many countries)
-        # may now qualify as airport nodes.
-        session.execute(sa.text("SELECT nodema_mark_shared_credentials()"))
-        session.execute(sa.text("SELECT nodema_assign_names()"))
 
     def retention_days(self) -> tuple[int, int]:
         """(detail, stats) days that fit the storage budgets for the current library.
@@ -1153,6 +1186,17 @@ class ScanService:
             max(7, min(self.settings.detail_retention_days, detail_cap)),
             max(30, min(self.settings.stats_retention_days, stats_cap)),
         )
+
+    def _delete_history_batches(self, statement):
+        count = 0
+        while True:
+            with self.sessions.begin() as session:
+                deleted = session.execute(
+                    statement.execution_options(synchronize_session=False)
+                ).rowcount
+            count += deleted
+            if deleted < HISTORY_DELETE_BATCH_SIZE:
+                return count
 
     def cleanup(self):
         at = now()
@@ -1172,22 +1216,32 @@ class ScanService:
         with self.sessions.begin() as session:
             state = session.get(CatalogState, 1, with_for_update=True)
             state.closed_before = max(state.closed_before or day_cutoff, day_cutoff)
-        with self.sessions.begin() as session:
-            total["deleted_results"] = session.execute(
-                sa.delete(TestResult).where(
-                    TestResult.checked_at < raw_cutoff,
-                    sa.exists(
-                        sa.select(ScanRun.id).where(
-                            ScanRun.id == TestResult.scan_run_id, ScanRun.status == "COMPLETED"
-                        )
-                    ),
-                )
-            ).rowcount
-            total["deleted_daily_stats"] = session.execute(
-                sa.delete(NodeDailyStats).where(
-                    NodeDailyStats.stat_date < local_day - timedelta(days=stats_days - 1)
-                )
-            ).rowcount
+        expired_results = (
+            sa.select(TestResult.id)
+            .where(
+                TestResult.checked_at < raw_cutoff,
+                sa.exists(
+                    sa.select(ScanRun.id).where(
+                        ScanRun.id == TestResult.scan_run_id, ScanRun.status == "COMPLETED"
+                    )
+                ),
+            )
+            .order_by(TestResult.checked_at, TestResult.id)
+            .limit(HISTORY_DELETE_BATCH_SIZE)
+        )
+        total["deleted_results"] = self._delete_history_batches(
+            sa.delete(TestResult).where(TestResult.id.in_(expired_results))
+        )
+        daily_key = (NodeDailyStats.stat_date, NodeDailyStats.node_id)
+        expired_stats = (
+            sa.select(*daily_key)
+            .where(NodeDailyStats.stat_date < local_day - timedelta(days=stats_days - 1))
+            .order_by(*daily_key)
+            .limit(HISTORY_DELETE_BATCH_SIZE)
+        )
+        total["deleted_daily_stats"] = self._delete_history_batches(
+            sa.delete(NodeDailyStats).where(sa.tuple_(*daily_key).in_(expired_stats))
+        )
         while True:
             with self.sessions.begin() as session:
                 active = sa.exists(
@@ -1210,7 +1264,7 @@ class ScanService:
                         ~recent,
                     )
                     .order_by(ScanRun.scan_date, ScanRun.id)
-                    .limit(100)
+                    .limit(1)
                     .with_for_update(skip_locked=True)
                 ).all()
                 if not runs:

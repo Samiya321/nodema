@@ -16,6 +16,7 @@ ISSUE_MARKER = "<!-- nodema-maintenance-watch:v1 -->"
 ISSUE_TITLE = "Nodema 生产巡检需要处理"
 RETRY_PREFIX = "Maintenance retry · "
 ACTIVE = {"queued", "in_progress", "waiting", "requested", "pending"}
+UNSUCCESSFUL = {"failure", "timed_out", "cancelled", "startup_failure", "action_required"}
 ESCALATED = {
     "daily": "日检补跑后仍未完成",
     "probe": "接入测量补跑后仍无结果",
@@ -95,11 +96,23 @@ def backup_timestamp(runs, now):
     return None
 
 
-def inspect(state, backups, drills, now, skip_until=""):
+def repeatedly_failed(runs):
+    recent = [run["conclusion"] for run in runs if run["status"] == "completed"]
+    return len(recent) >= 2 and all(result in UNSUCCESSFUL for result in recent[:2])
+
+
+def inspect(state, backups, drills, archives, now, skip_until=""):
     issues, repairs = set(), {}
     if not skip_until or now.date().isoformat() >= skip_until:
         if older(backup_timestamp(backups, now), now, hours=36):
             repairs["backup"] = {}
+        if repeatedly_failed(backups):
+            issues.add("加密备份连续失败")
+    last_archive = next((run for run in archives if run["conclusion"] == "success"), None)
+    if repeatedly_failed(archives):
+        issues.add("历史归档连续失败")
+    elif not last_archive or older(last_archive["updated_at"], now, hours=48):
+        issues.add("历史归档已超过 48 小时未成功")
     drill = next((run for run in drills if run["status"] == "completed"), None)
     if not (drills and drills[0]["status"] in ACTIVE) and (
         not drill or drill["conclusion"] != "success" or older(drill["updated_at"], now, days=38)
@@ -213,6 +226,7 @@ def main():
         state,
         backups,
         workflow_runs("restore-drill.yml"),
+        workflow_runs("archive.yml"),
         now,
         os.environ.get("BACKUP_SKIP_UNTIL", ""),
     )

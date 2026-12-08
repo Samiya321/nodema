@@ -17,7 +17,7 @@ services:
       - ./secrets/postgres-password:/run/nodema/postgres-password:ro
       - ./tls:/etc/nodema-tls:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -p 25432 -U postgres -d postgres"]
+      test: ["CMD", "psql", "-XqAtw", "-h", "/var/run/postgresql", "-p", "25432", "-U", "postgres", "-d", "postgres", "-c", "SELECT 1"]
       interval: 15s
       timeout: 4s
       retries: 4

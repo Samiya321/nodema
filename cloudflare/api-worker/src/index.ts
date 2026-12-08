@@ -45,7 +45,7 @@ const sourceColumns =
   "id,name,type,format_hint,enabled,sync_interval_seconds,content_hash,applied_hash,parser_version,last_checked_at,sync_requested_at,last_synced_at,last_sync_status,last_error_code,last_parse_summary,revision,deleted_at," +
   "kind,detected_kind,parent_source_id,origin_label,user_agent,provider_id,traffic_upload,traffic_download,traffic_total,expires_at,userinfo_at,profile_title,profile_url,last_success_at,created_at," +
   "substring(convert_from(url_data,'UTF8') from '^[A-Za-z]+://([^/:?#]+)') AS url_host";
-const SCHEMA_REVISION = "0028_node_classification";
+const SCHEMA_REVISION = "0029_maintenance_performance";
 // Imports and edits never start Actions; the dashboard asks the user to sync/test.
 const MANUAL_PIPELINE = { dispatched: false, reason: "MANUAL_SYNC" };
 function sourceKind(value: unknown): string {
@@ -218,6 +218,7 @@ export async function handle(
   request: Request,
   env: Env,
   connect?: () => Promise<Client>,
+  reportError?: (code: string) => void,
 ): Promise<Response> {
   let catalogChanged = false;
   let wakeExports: (() => Promise<unknown>) | undefined;
@@ -967,6 +968,7 @@ export async function handle(
 
     throw new SafeError("NOT_FOUND", 404);
   } catch (error) {
+    reportError?.(error instanceof SafeError ? error.code : "OPERATION_FAILED");
     return error instanceof SafeError
       ? Response.json(
           { error_code: error.code },
@@ -1039,9 +1041,23 @@ export async function runScheduled(cron: string, scheduledTime: number, env: Env
   ]);
 }
 
+function loggedRoute(path: string): string | undefined {
+  if (path.startsWith("/api/nodes/")) return "/api/nodes/:action";
+  const section = /^\/api\/(health|session|readiness|nodes|sources|scans|overview|ops|probe-status|usage|exports|grading-policy|quality-policy|naming-rules|airports|providers|settings)(?:\/|$)/.exec(path);
+  return section ? `/api/${section[1]}` : undefined;
+}
+
 export default {
-  fetch(request: Request, env: Env) {
-    return handle(request, env);
+  async fetch(request: Request, env: Env) {
+    const route = loggedRoute(new URL(request.url).pathname);
+    const started = Date.now();
+    let code: string | undefined;
+    const response = await handle(request, env, undefined, (error) => { code = error; });
+    if (route && (response.ok || response.status >= 500)) {
+      const emit = response.ok ? console.info : console.error;
+      emit({ event: "api_request", route, status: response.status, elapsed_ms: Date.now() - started, code });
+    }
+    return response;
   },
   scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(runScheduled(controller.cron, controller.scheduledTime, env));

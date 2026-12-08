@@ -279,6 +279,7 @@ class TestResult(Base):
             ["scan_run_id", "node_id"], ["scan_items.scan_run_id", "scan_items.node_id"]
         ),
         sa.Index("idx_test_results_node_time", "node_id", sa.text("checked_at DESC")),
+        sa.Index("idx_test_results_expiration", "checked_at", "id"),
     )
     id: Mapped[int] = mapped_column(sa.BigInteger, sa.Identity(), primary_key=True)
     scan_run_id: Mapped[UUID]
@@ -323,6 +324,7 @@ class NodeCurrentStatus(Base):
         sa.Index("idx_current_entry", "entry_country", "entry_asn"),
         sa.Index("idx_current_exit", "last_exit_country", "last_exit_asn"),
         sa.Index("idx_current_checked", sa.text("last_checked_at DESC")),
+        sa.Index("idx_current_last_result", "last_result_id"),
     )
     node_id: Mapped[UUID] = mapped_column(sa.ForeignKey("nodes.id"), primary_key=True)
     status: Mapped[str] = mapped_column(sa.Text)
@@ -531,6 +533,7 @@ class RunnerNodeSummary(Base):
 
 class NodeDailyStats(Base):
     __tablename__ = "node_daily_stats"
+    __table_args__ = (sa.Index("idx_node_daily_stats_expiration", "stat_date", "node_id"),)
     node_id: Mapped[UUID] = mapped_column(sa.ForeignKey("nodes.id"), primary_key=True)
     stat_date: Mapped[date] = mapped_column(sa.Date, primary_key=True)
     scheduled_count: Mapped[int]

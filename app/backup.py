@@ -11,6 +11,8 @@ from app.domain import AssetError
 
 MAX_BACKUP_BYTES = 268_435_456
 MAX_ENVELOPE_OVERHEAD = 65
+# Leave time in the 20-minute Actions job for encryption, upload and usage recording.
+BACKUP_DUMP_TIMEOUT_SECONDS = 720
 
 
 def pg_environment(database_url):
@@ -74,7 +76,7 @@ def backup_database(database_url, cipher, output, *, docker_client=False):
             env=pg_environment(database_url),
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            timeout=300,
+            timeout=BACKUP_DUMP_TIMEOUT_SECONDS,
             check=True,
         )
         if len(result.stdout) > MAX_BACKUP_BYTES:
@@ -87,6 +89,8 @@ def backup_database(database_url, cipher, output, *, docker_client=False):
             stream.write(encrypted)
     except AssetError:
         raise
+    except subprocess.TimeoutExpired:
+        raise AssetError("DATABASE_BACKUP_TIMEOUT") from None
     except (OSError, subprocess.SubprocessError):
         raise AssetError("DATABASE_BACKUP_FAILED") from None
     return {"status": "BACKED_UP", "bytes": len(encrypted)}

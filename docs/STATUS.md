@@ -2,6 +2,25 @@
 
 新会话/其他 agent 先读 [接管指南](HANDOFF.md)；生产操作和凭据读取边界见 [生产操作手册](PRODUCTION_OPERATIONS.md)。
 
+## 2026-12-08 生产只读巡检
+
+### 线上运行与日志
+
+- 北京时间 15:20–15:30，Dashboard、API Worker、Echo、Cloudflare Tunnel 和认证 readiness 正常，匿名管理请求返回 401。生产 schema `0028_node_classification`，API Worker `2623e9a`，Pages `c120925`，默认分支 `356327c`。[对应 main CI](https://github.com/Samiya321/nodema/actions/runs/47196259612)
+- **12 月 8 日日检结果待发布。** 26,117/26,117 个检测项和 40/40 个分片已完成，没有活跃租约。首次运行和巡检补跑均在 `finalize-batch` 达到约 45 分钟后取消，数据库批次仍为 `RUNNING`。最近完成并发布的是 12 月 7 日批次。12 月 4 日和 5 日批次也曾延迟约两天和一天完成。[首次运行](https://github.com/Samiya321/nodema/actions/runs/47909623816) · [补跑](https://github.com/Samiya321/nodema/actions/runs/47943993780) · [巡检告警](https://github.com/Samiya321/nodema/issues/7)
+- **独立归档上线以来 14 次全部失败。** 最近一周共 7 次，数据库日志确认最近三次在删除 `test_results` 时达到 300 秒语句时限。15 个早于当前 7 天窗口的已完成批次仍未归档。库约 1.47 GB，其中 `test_results` 约 960 MB。近一周 PostgreSQL 与 Tunnel 无容器重启，内核无 OOM 记录，连接峰值 14，巡检时文件系统使用率约 17%。[最新归档](https://github.com/Samiya321/nodema/actions/runs/47945050006)
+- **备份仍不稳定。** 近一周 11 次中 6 次失败，失败步骤均在 301–302 秒退出，与 `pg_dump` 的 300 秒子进程上限吻合。最近有效密文产物为 12 月 8 日 13:29，约 164 MB，保留 7 天。12 月 4 日隔离恢复演练成功，使用的是当时的备份。[失败备份](https://github.com/Samiya321/nodema/actions/runs/47713109048) · [最近备份](https://github.com/Samiya321/nodema/actions/runs/47994207568) · [恢复演练](https://github.com/Samiya321/nodema/actions/runs/47303720805)
+- 来源同步 7 次中 6 次成功，1,786 个启用来源中 114 个此前成功后失败，201 个从未成功。接入测量 168 次中 165 次成功，最近一轮 271 条样本。没有生效中的成品订阅，本轮未验证非空产物下载。节点列表按 Dashboard 实际参数分页，默认首页两次为 6.57 秒和 2.52 秒，第二页 2.21 秒，全部状态首页 7.49 秒，四次均为 HTTP 200。[最近来源同步](https://github.com/Samiya321/nodema/actions/runs/47891479393) · [最近接入测量](https://github.com/Samiya321/nodema/actions/runs/48002822970)
+- Worker 分析近一周报告 API 647 次正常退出和 30 次客户端断开，Echo 18,373 次正常退出。这是运行时结果统计。Workers 历史日志查询返回 403，生产 API 配置关闭调用日志，无法据此计量应用 HTTP 503 或请求延迟分布。PostgreSQL 拒绝日志中约 2.7 万条来自回环连接，频率与每 15 秒运行的容器就绪检查相符。数据库端口只监听回环。
+
+### 建议的代码与配置调整
+
+1. **先处理日检发布和归档。** `finalize-batch` 把批量更新、7 天汇总、凭据分类和命名放在一个事务中。增加脱敏的分阶段耗时和 SQLSTATE，再按证据缩短最慢环节，保持发布一致性，并用原批次 ID 续跑。归档方面，`node_current_status.last_result_id` 的 `ON DELETE SET NULL` 外键缺少索引，线上只读 `EXPLAIN` 显示顺序扫描。在隔离 PG17 的 64 万条合成结果、57,546 条当前状态上，删除 1,000 条的对照从 1.36 秒降至 4.44 毫秒。用新迁移补索引，将积压按有界批次清理，并验证累计统计、当前状态与租约语义。[日检与归档](../app/scans.py) · [外键定义](../app/database/models.py)
+2. **调整备份时限和巡检。** 将 `pg_dump` 超时与 20 分钟 Job 时限协调，并报告脱敏的超时类别。巡检增加归档连续失败或超龄告警，以及连续备份失败告警。现有备份检查只按有效产物是否超过 36 小时补跑，能够容忍单次失败，也会漏报已有有效包时的连续失败。验证新备份时核对实际产物及隔离恢复。[备份实现](../app/backup.py) · [巡检实现](../scripts/maintenance_watch.py)
+3. **改善读性能与可观测性。** 为节点第一页拆分轻量分页与全量统计，保持筛选和总数口径一致，在隔离库验证夜间并发下的延迟。Worker 记录路由模板、HTTP 状态、错误类别和耗时，避免写入实际 URL 或凭据。把数据库容器健康检查改为能实际执行本地只读查询的连接，消除反复的认证拒绝。来源预计重试 SQL 仍写 04:17，应随现行 02:30 来源同步时刻修正。[节点分页](../alembic/versions/0024_node_list_reads.py) · [来源预计重试](../alembic/versions/0026_maintenance.sql)
+
+本次更新巡检记录。Python 单元测试 295 项、Dashboard 12 项、Echo 3 项、三端 TypeScript 检查及 Python lint 通过。生产运行代码、配置和数据未改动，归档迁移和当前日检补跑仍待实施。
+
 ## 2026-12-04 节点列表超时恢复
 
 - 默认「可用节点」列表在生产复现 `DATABASE_QUERY_FAILED`（HTTP 503），同时 Pages、Worker 和认证 readiness 正常。用 API 数据库角色只读执行相同的 50 行查询耗时 18.1 秒，超过原来的 15 秒，后续采样观察到数据文件读取等待。

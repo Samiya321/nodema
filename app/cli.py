@@ -613,9 +613,13 @@ def scan_finalize_batch(run_ids_json: str = typer.Option(...)):
     scans = ScanService(service(), Settings())
     ids = [identifier(str(value)) for value in json_list(run_ids_json)]
     results = []
+
+    def report(event):
+        typer.echo(json.dumps({"event": "scan_publication", **event}), err=True)
+
     for run_id in ids:
         try:
-            results.append(scans.finalize(run_id))
+            results.append(scans.finalize(run_id, report=report))
         except AssetError as error:
             results.append({"id": run_id, "status": "FAILED", "error_code": error.code})
     output(results)

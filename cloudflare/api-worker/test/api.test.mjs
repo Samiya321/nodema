@@ -351,7 +351,7 @@ print(json.dumps(s.sync_source(UUID('${sourceId}')),default=str))`),
         assert.equal(outdated.checks.schema, false);
       } finally {
         await db.query(
-          "UPDATE alembic_version SET version_num='0028_node_classification'",
+          "UPDATE alembic_version SET version_num='0029_maintenance_performance'",
         );
         await db.end();
       }

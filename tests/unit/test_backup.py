@@ -2,7 +2,7 @@ import subprocess
 
 import pytest
 
-from app.backup import backup_database, restore_database
+from app.backup import BACKUP_DUMP_TIMEOUT_SECONDS, backup_database, restore_database
 from app.domain import AssetError
 
 
@@ -58,3 +58,15 @@ def test_backup_plaintext_limit_roundtrips_with_encryption_overhead(cipher, tmp_
     with pytest.raises(AssetError, match="BACKUP_TOO_LARGE"):
         restore_database(url, cipher, path, confirmed=True)
     assert restored == [raw]
+
+
+def test_backup_reports_a_redacted_timeout(cipher, tmp_path, monkeypatch):
+    def run(args, **kwargs):
+        assert kwargs["timeout"] == BACKUP_DUMP_TIMEOUT_SECONDS
+        raise subprocess.TimeoutExpired(args, kwargs["timeout"], stderr=b"private dump details")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    output = tmp_path / "timeout.nma"
+    with pytest.raises(AssetError, match="^DATABASE_BACKUP_TIMEOUT$"):
+        backup_database("postgresql://user:synthetic-password@db.example/assets", cipher, output)
+    assert not output.exists()

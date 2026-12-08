@@ -101,6 +101,8 @@ gh workflow run export-build.yml --repo Samiya321/nodema --ref main
 
 日检的初次分片执行后，会从同一批次快照选出未完成且租约已释放或过期的分片，最多追加一轮。恢复计划最多等待 315 秒，活跃租约继续保护。收尾仍以数据库完成状态为准，部分批次已确认可用的结果先发，失败结果待完整批次发布。
 
+`0029_maintenance_performance` 增加 `scan_publication` 分阶段日志。只输出固定阶段、结果、耗时及数据库 SQLSTATE。分片全完成而批次仍为 `RUNNING` 时，比较 `read_results`、`write_status_and_daily_stats`、`refresh_runner_summaries`、`classify_shared_credentials` 和 `assign_names` 的起止记录，再使用原 run ID 续跑。历史检测结果与过期日统计以 2,000 行为上限逐次提交，旧批次的归档摘要与明细清理仍在各自同一个事务中。
+
 接入测量 `entry-probe.yml` 没有 GitHub 定时：API Worker 的 Cron Trigger（`wrangler.jsonc` 的 `triggers.crons`，UTC 每小时 :30）用 `GITHUB_DISPATCH_TOKEN` 调用 workflow dispatch 启动它。调度令牌过期或失去 Actions 写权限时测量会停止：总览“接入测量”的最近一次时间不再更新；Worker 只记录失败代码。想暂停测量用设置 → 质量分级规则 → 接入测量，不要删除 cron。
 
 等级重算（`nodema grade refresh`）每次重写约 4 万行，只在 Actions 内运行（`daily-check.yml` 收尾、`entry-probe.yml` 到期时）。需要主动按已有样本重新定档时，可用 `entry-probe.yml` 的 `refresh_only=true`，跳过新的外部测量并执行重算与订阅构建。
@@ -110,6 +112,7 @@ gh workflow run export-build.yml --repo Samiya321/nodema --ref main
 - `maintenance-watch.yml` 每小时 :53 由 GitHub 独立触发，检查 Pages → Worker → PostgreSQL、日检完整性、接入测量、新备份产物、恢复演练和生效订阅的构建。手动运行默认仅检查，`apply=true` 同时启用补跑和告警。
 - 发布 `0027_node_observations` 后，API Worker 每小时 :30 同时派发一轮巡检，保留 GitHub 的独立触发。两个入口运行同一个串行巡检工作流，共用活跃工作检查与滚动补跑窗口。Worker 记录结构化调度状态和耗时，调用日志关闭。
 - 等待到北京时间 06:45 再补发漏掉的当日日检。有尚未完成的批次时，等运行退出、租约释放，再用同批次 ID 补跑一次。接入超过 3 小时或备份超过 36 小时未产出时补发一次。活跃的工作流继续等待。持续异常在 GitHub 合并成一条巡检 Issue，恢复后关闭并通知。Issue 仅含固定检查名称和运维入口。
+- `0029` 对连续两次备份失败、连续两次归档失败或归档超过 48 小时未成功单独告警。归档由原定时入口运行，积压不会触发自动补跑。API Worker 的 `api_request` 事件记录固定路由名称、HTTP 状态、耗时和错误类别，Cloudflare 过滤请求查询字符串，调用日志保持关闭。
 - `MONITOR_TOKEN` 在 Actions 与 Worker 各有同一个 Secret，有效范围为 `GET /api/ops/heartbeat`。普通管理入口沿用管理员凭据。备份产物和恢复演练由 Runner 直接从 GitHub 读取。
 - 主机 systemd 每 5 分钟在 `/root/nodema-postgres` 采样 PostgreSQL 数据量、连接数、磁盘、可用内存、容器重启计数和数据库 TLS 到期日，保留采样 14 天。用量页列出 24 小时峰值与最近完整日检期间的采样。磁盘低于 20%、可用内存低于 5%、证书余期少于 30 天或样本缺失 30 分钟时提醒。历史结果与日统计继续使用当前容量预算；结合首次正常夜间采样再复核预算。
 
@@ -119,6 +122,7 @@ gh workflow run export-build.yml --repo Samiya321/nodema --ref main
 - PostgreSQL 17 和 cloudflared 通过 Docker Compose 管理。PostgreSQL 和 cloudflared 指标仅监听回环。生产 Worker 经 Hyperdrive → Workers VPC → Cloudflare Tunnel 连接，源站证书和主机名使用自建 CA 校验。使用 `curl -fsS http://127.0.0.1:20241/ready` 检查本机连接器是否在线，再从生产 Pages 检查认证 readiness。
 - GitHub 托管 Runner 通过专用 SSH 账号转发至数据库，只允许本地转发到固定数据库端口。仓库 Secret `NODEMA_POSTGRES_SSH` 包含专用密钥、SSH 主机公钥和数据库公开 CA，`NODEMA_DATABASE_VIA_SSH=true` 启用私有连接。备份 Job 的 PostgreSQL 客户端容器使用 GitHub Linux Runner 的 host 网络访问回环并挂载 CA。数据库 URL 仍分别通过三个原有 Secrets 下发。
 - 三个运行入口保留 TLS 校验及 owner/API 角色隔离。宿主机上通过 `docker compose exec -T postgres psql -p 25432 -U postgres` 执行限定的维护操作。轮换服务器 TLS 证书前用 `openssl verify -purpose sslserver -verify_ip 127.0.0.1` 和已上传 CA 校验，更新后重载 PostgreSQL。更换 CA 时同步 Cloudflare VPC 与 Actions 信任链；更换 SSH 主机密钥时经可信管理会话核对后更新 GitHub Secret。
+- 仓库 Compose 的新版容器健康检查通过 PostgreSQL Unix socket 执行 `SELECT 1`。已有容器在下一次安排好的重建窗口采用该配置，TCP 访问仍沿用原 TLS 和角色限制。
 - 当前主机还承载其他业务。优先观察容器是否重启、内存和磁盘水位、Actions 是否完成，以及最近一次异机加密备份是否实际产出。升级镜像前完成新鲜备份及隔离恢复演练。
 - 旧 Neon 已退役。应用回退沿用自建库。需要恢复数据时，先在隔离目标验证最近的自建库加密备份，核对备份后新增的写入，再安排恢复。运行用量保留 Neon 历史样本，自建流量使用主机或云厂商计量。
 
@@ -131,6 +135,8 @@ GitHub 默认分支应只展示可公开的工程资料。本机路径和生产�
 ## 备份、恢复与数据库搬家
 
 加密数据库备份每天北京时间 00:41 上传为 Actions artifact，保留 7 天；历史 20 天保留期继续按原包到期时间生效。总览和用量页按默认分支实际存在的备份包显示时间。定时跳过也可能显示运行成功，排查缺包时检查上传步骤。需要长期恢复点时，将加密备份与对应密钥分开保管。
+
+备份 Job 的 20 分钟预算内，`pg_dump` 最多运行 12 分钟，其余时间用于加密和上传。超过转储时限时记录 `DATABASE_BACKUP_TIMEOUT`，其余转储失败仍记录 `DATABASE_BACKUP_FAILED`。
 
 每月 4 日北京时间 01:06 运行 `restore-drill.yml`。独立 Runner 下载最新有效密文包，恢复到任务内的临时 PostgreSQL 17，执行迁移、存储密钥检查与最小只读角色验收。演练只接收备份密钥和固定的临时库连接。总览链接到最近一次演练。可手动派发该工作流验证新备份。
 
