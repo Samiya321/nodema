@@ -11,6 +11,7 @@ import sqlalchemy as sa
 
 from app.conversion import to_mihomo
 from app.domain import AssetError, Unsupported
+from app.parsers.core import _decode64, parse_document
 
 BATCH = 1000
 
@@ -18,7 +19,24 @@ BATCH = 1000
 def _encoding_class(body):
     if not body:
         return "MISSING"
+    try:
+        text = body.decode("utf-8-sig").strip()
+    except UnicodeError:
+        return _binary_class(body)
+    try:
+        inner = _decode64(text)
+    except AssetError:
+        return "UTF8_OTHER"
+    try:
+        inner.decode("utf-8-sig")
+    except UnicodeError:
+        return "BASE64_" + _binary_class(inner)
+    return "BASE64_UTF8"
+
+
+def _binary_class(body):
     for signature, kind in (
+        (b"Salted__", "SALTED"),
         (b"\x89PNG\r\n\x1a\n", "PNG"),
         (b"\xff\xd8\xff", "JPEG"),
         (b"GIF8", "GIF"),
@@ -43,6 +61,11 @@ def _encoding_class(body):
     except UnicodeError:
         return "UNRECOGNIZED"
     label = "UTF16_BOM" if encoding == "utf-16" else "POSSIBLE_GB18030"
+    try:
+        if parse_document(text.encode()).nodes:
+            return label + "_PARSED"
+    except AssetError:
+        pass
     if text.lstrip().lower().startswith(("<html", "<!doctype html")):
         return label + "_HTML"
     if "://" in text or "proxies:" in text or '"outbounds"' in text:
