@@ -39,34 +39,42 @@ from app.domain import AssetError
 TERMINAL = ("UP", "DOWN", "DEGRADED", "UNKNOWN", "UNSUPPORTED")
 
 
-def _stage_results(session, run_id, partial):
-    session.execute(
-        sa.text("""
-            CREATE TEMP TABLE nodema_publication ON COMMIT DROP AS
-            SELECT latest.* FROM (
-                SELECT DISTINCT ON (t.node_id)
-                    t.id, t.node_id, t.status, t.checked_at, t.error_code,
-                    t.exit_ip, t.exit_country, t.exit_asn, t.exit_asn_org, t.http_duration_ms,
-                    t.entry_country, t.entry_asn, t.probe_key, t.measurement_kind,
-                    t.udp_status, t.udp_duration_ms, t.udp_exit_ip
-                FROM test_results t JOIN scan_items i USING (scan_run_id, node_id)
-                WHERE t.scan_run_id=:run_id AND i.status='DONE'
-                ORDER BY t.node_id, t.attempt_no DESC
-            ) latest
-            WHERE NOT :partial OR latest.status IN ('UP','DEGRADED')
-        """),
-        {"run_id": run_id, "partial": partial},
+def _publication_results(run_id, partial):
+    results = (
+        sa.select(
+            TestResult.id,
+            TestResult.node_id,
+            TestResult.status,
+            TestResult.checked_at,
+            TestResult.error_code,
+            TestResult.exit_ip,
+            TestResult.exit_country,
+            TestResult.exit_asn,
+            TestResult.exit_asn_org,
+            TestResult.http_duration_ms,
+            TestResult.entry_country,
+            TestResult.entry_asn,
+            TestResult.probe_key,
+            TestResult.measurement_kind,
+            TestResult.udp_status,
+            TestResult.udp_duration_ms,
+            TestResult.udp_exit_ip,
+        )
+        .join(
+            ScanItem,
+            sa.and_(
+                ScanItem.scan_run_id == TestResult.scan_run_id,
+                ScanItem.node_id == TestResult.node_id,
+            ),
+        )
+        .where(TestResult.scan_run_id == run_id, ScanItem.status == "DONE")
+        .prefix_with("DISTINCT ON (test_results.node_id)", dialect="postgresql")
+        .order_by(TestResult.node_id, TestResult.attempt_no.desc())
     )
-    count, invalid = session.execute(
-        sa.text(
-            "SELECT count(*), count(*) FILTER (WHERE status <> ALL(:terminal))"
-            " FROM pg_temp.nodema_publication"
-        ),
-        {"terminal": list(TERMINAL)},
-    ).one()
-    if invalid:
-        raise AssetError("SCAN_RESULT_MISSING")
-    return count
+    if partial:
+        latest = results.subquery()
+        results = sa.select(latest).where(latest.c.status.in_(("UP", "DEGRADED")))
+    return results.cte("publication").prefix_with("MATERIALIZED")
 
 
 def now():
@@ -951,17 +959,13 @@ class ScanService:
             shards = session.scalars(
                 sa.select(ScanShard).where(ScanShard.scan_run_id == run_id)
             ).all()
-            pending = session.scalar(
-                sa.select(sa.func.count())
-                .select_from(ScanItem)
-                .where(ScanItem.scan_run_id == run_id, ScanItem.status != "DONE")
-            )
-            incomplete = [s.shard_no for s in shards if s.status != "COMPLETED"]
-            # Read the newest attempt for each completed item in one pass. Joining a
-            # separate aggregate back to the history can multiply the scans when
-            # PostgreSQL has yet to analyze results for the newest run.
             with _publication_stage("read_results", report):
-                count = _stage_results(session, run_id, bool(incomplete or pending))
+                pending = session.scalar(
+                    sa.select(sa.func.count())
+                    .select_from(ScanItem)
+                    .where(ScanItem.scan_run_id == run_id, ScanItem.status != "DONE")
+                )
+                incomplete = [s.shard_no for s in shards if s.status != "COMPLETED"]
             if incomplete or pending:
                 run.status = (
                     "ENVIRONMENT_ERROR"
@@ -975,32 +979,37 @@ class ScanService:
                 # Positive evidence is never caused by a broken Runner, so confirmed
                 # successes become visible now. Failures wait for a complete batch so an
                 # environment fault can never publish a batch of DOWN nodes.
-                self._publish(session, run, count, report)
+                self._publish(session, run, partial=True, report=report)
                 return self._run_dto(run)
-            if count != run.node_count:
-                raise AssetError("SCAN_RESULT_MISSING")
             # Runner summaries only aggregate completed batches: mark it before publishing.
             run.status, run.error_summary = "COMPLETED", {}
             run.finished_at = run.finished_at or now()
-            self._publish(session, run, count, report)
+            self._publish(session, run, partial=False, report=report)
             return self._run_dto(run)
 
-    def _publish(self, session, run, count, report=None):
-        if not count:
-            return
+    def _publish(self, session, run, *, partial, report=None):
+        results = _publication_results(run.id, partial)
         with _publication_stage("classification_lock", report):
             session.execute(
                 sa.text("SELECT pg_advisory_xact_lock(hashtext('nodema_shared_credentials'))")
             )
         with _publication_stage("write_status_and_daily_stats", report):
             session.flush()
-            self._write_observations(session, run.scan_date)
+            count, invalid = self._write_observations(session, run.scan_date, results.c)
+            if invalid or (not partial and count != run.node_count):
+                raise AssetError("SCAN_RESULT_MISSING")
+            if not count:
+                return
         with _publication_stage("refresh_runner_summaries", report):
-            session.execute(
-                sa.text(
-                    "SELECT nodema_refresh_runner_summaries("
-                    "ARRAY(SELECT node_id FROM pg_temp.nodema_publication))"
+            ids = (
+                sa.select(sa.func.array_agg(results.c.node_id))
+                if partial
+                else sa.select(sa.func.array_agg(ScanItem.node_id)).where(
+                    ScanItem.scan_run_id == run.id
                 )
+            )
+            session.execute(
+                sa.select(sa.func.nodema_refresh_runner_summaries(ids.scalar_subquery()))
             )
         # Exit countries just changed: relay entries may now qualify as airport nodes.
         with _publication_stage("classify_shared_credentials", report):
@@ -1008,12 +1017,7 @@ class ScanService:
         with _publication_stage("assign_names", report):
             session.execute(sa.text("SELECT nodema_assign_names()"))
 
-    def _write_observations(self, session, scan_date):
-        result = sa.table(
-            "nodema_publication",
-            *(sa.column(column.name, column.type) for column in TestResult.__table__.columns),
-            schema="pg_temp",
-        ).c
+    def _write_observations(self, session, scan_date, result):
         success = result.status.in_(("UP", "DEGRADED"))
         failure = result.status == "DOWN"
         current = {
@@ -1110,13 +1114,11 @@ class ScanService:
                     ),
                 )
             updates[key] = sa.case((changed, excluded[key]), else_=updates[key])
-        session.execute(
-            statement.on_conflict_do_update(
-                index_elements=[NodeCurrentStatus.node_id],
-                set_=updates,
-                where=NodeCurrentStatus.last_checked_at < excluded.last_checked_at,
-            )
-        )
+        write_status = statement.on_conflict_do_update(
+            index_elements=[NodeCurrentStatus.node_id],
+            set_=updates,
+            where=NodeCurrentStatus.last_checked_at < excluded.last_checked_at,
+        ).cte("write_status")
         daily = {
             "node_id": result.node_id,
             "stat_date": sa.literal(scan_date),
@@ -1142,12 +1144,16 @@ class ScanService:
         merged["avg_http_duration_ms"] = sa.func.coalesce(
             stats.excluded.avg_http_duration_ms, NodeDailyStats.avg_http_duration_ms
         )
-        session.execute(
-            stats.on_conflict_do_update(
-                index_elements=[NodeDailyStats.node_id, NodeDailyStats.stat_date],
-                set_=merged,
-            )
-        )
+        write_daily = stats.on_conflict_do_update(
+            index_elements=[NodeDailyStats.node_id, NodeDailyStats.stat_date],
+            set_=merged,
+        ).cte("write_daily")
+        return session.execute(
+            sa.select(
+                sa.func.count(result.node_id),
+                sa.func.count().filter(result.status.not_in(TERMINAL)),
+            ).add_cte(write_status, write_daily)
+        ).one()
 
     def retention_days(self) -> tuple[int, int]:
         """(detail, stats) days that fit the storage budgets for the current library.
