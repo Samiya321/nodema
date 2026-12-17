@@ -14,6 +14,28 @@
 
 管理员密钥、数据库连接、HMAC/AES 密钥和 GitHub 调度 token 保存在本地 `private/` 以及对应平台 Secrets 中，不在本页或 Git 仓库公开。
 
+## 2026-12-17 Actions 读取和断连恢复
+
+时间均为 UTC。两次发布前均 fetch、确认快进、确认无活动任务并避开同步和日检窗口。没有新增迁移。schema `0029_maintenance_performance`、API Worker `c407fdbf-ac3d-4b53-ba85-e0af76b3aabc` 未变，未部署 Worker 或 Pages。
+
+1. 02:01 从 `0295170` 快进至 `ce82eba`。[main CI](https://github.com/Samiya321/nodema/actions/runs/49955747653)、[导出构建](https://github.com/Samiya321/nodema/actions/runs/49956702833)、[只读分类](https://github.com/Samiya321/nodema/actions/runs/49956707801) 成功。外层分类 145 份不足 1 KiB，42 份在 1–64 KiB 之间，均可按 GB18030 解码但无订阅标记。该类包含 ASCII，未验证 Base64 内层，不据此转换、停用或删除来源。
+2. 02:09 快进至 `83f7106`。[main CI](https://github.com/Samiya321/nodema/actions/runs/49956899688)、[导出构建](https://github.com/Samiya321/nodema/actions/runs/49957873386) 成功，02:17 再核对 schema。若需回退，以新的反向提交撤销相应 Actions 改动，恢复至 `ce82eba` 或 `0295170` 的代码行为，不强推、不降级数据库。
+3. 02:17 [仅待同步来源](https://github.com/Samiya321/nodema/actions/runs/49957955032) 成功，预取 0.161 秒，读 0.267 秒，写 8.301 秒，延期 0。此前一天[整轮同步](https://github.com/Samiya321/nodema/actions/runs/49872670328) 读 463.437 秒、写 830.961 秒，前一天则为 25.673 和 177.724 秒。两天预取分别为 140.135 和 142.907 秒。仅待同步项和整轮工作量不同。
+4. 02:18 [仅重算等级](https://github.com/Samiya321/nodema/actions/runs/49958164339) 成功，54,852 条质量样本，2,406 个节点、16,842 行。读取、计算、写入 9.1/0.3/8.8 秒。数据库核对最新计算时间 02:19:13、16,842 行。[上次日检](https://github.com/Samiya321/nodema/actions/runs/49894980520) 重算为 55.2/0.3/29.1 秒。时段和 Runner 不同，单次不证明长期提速。
+5. 发布前后 health 200、匿名列表 401、认证 readiness 200 且 ready。按 Dashboard 默认参数（dashboard、quality_grade 升序、第一页 50 条）复测，AVAILABLE 5.728 → 5.437 秒，全部 14.187 → 13.394 秒。未改列表逻辑。
+
+**未部署的日检对照**。12 月 16 日生产日检发布读 70.909 秒、写 322.188 秒、总计 486.455 秒。隔离 PG17 使用 256 MiB 内存、512 MiB 内存加交换上限、96 MiB 共享内存、40 MiB shared_buffers、1 MiB work_mem。设置 TEST_DATABASE_URL 和 TEST_PG_CONTAINER 指向独立本机容器后运行 `uv run python scripts/benchmark_production.py --rtt-ms 80 --kib-s 256 --sync-count 4`。146,619 个合成节点、65,763 个已有状态、31,234 个日检项，每天 51,000 次尝试共七天。两次合成 RTT 实测约 100 ms，带宽参数是对照假设。旧路径与 `c65cde6` 在不同临时容器运行，旧路径期间另有测试等待锁，结果仅作机制验证。
+
+| 本地阶段 | 旧路径 | 新路径 |
+|---|---:|---:|
+| 读末次结果 | 20.932 s，接收 5,337,084 B | 0.288 s，接收 1,372 B |
+| 状态和日统计 | 150.539 s，发送 30,299,833 B | 28.551 s，发送 7,261 B |
+| 七天汇总 | 7.562 s | 1.661 s |
+| 命名 | 26.999 s | 23.294 s |
+| 发布事务 | 210.573 s | 55.028 s |
+
+后续核对定时同步是否在预算内、延期及失败码，连续六次接入是否有真实测量和存储，优化上线后定时日检的发布事务是否低于 200 秒。同步与等级不再发生未恢复断连才可收口。
+
 ## 2026-12-08 第三十二次发布：日检发布和归档恢复
 
 - API Worker `c407fdbf-ac3d-4b53-ba85-e0af76b3aabc`，源码 `000198f`，数据库 `0029_maintenance_performance`。Pages 继续使用 `c120925`，Echo 沿用现有部署。日检结果读取补丁 `37f50e2` 通过默认分支供 Actions 使用。[基础变更 CI](https://github.com/Samiya321/nodema/actions/runs/48023158495) · [最终 main CI](https://github.com/Samiya321/nodema/actions/runs/48024036519)
