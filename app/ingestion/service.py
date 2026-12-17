@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from time import perf_counter
 from urllib.parse import urlsplit
@@ -50,6 +51,7 @@ def source_due(last_checked, interval, at, timezone="Asia/Shanghai"):
 # A link failing for this long (or never working since it was added) is synced weekly
 # instead of daily: dead upstreams stop costing every run, a manual sync still works.
 DORMANT_AFTER = timedelta(days=7)
+LOCAL_BINARY = "SUBSTORE_LOCAL_BASE64_NOT_UTF8"
 
 
 def source_dormant(source, at):
@@ -492,7 +494,19 @@ class AssetService:
         return body, {}
 
     @reconnect("sync_read")
-    def _read_input(self, source_id):
+    def _read_input(self, source_id, *, force=False):
+        stored_data = sa.func.coalesce(Source.url_data, Source.payload_data)
+        if not force:
+            cached_failure = sa.and_(
+                Source.type == SourceType.RAW_TEXT,
+                Source.parent_source_id.is_not(None),
+                Source.last_error_code == LOCAL_BINARY,
+                Source.content_hash.is_not(None),
+                Source.sync_requested_at.is_(None),
+                Source.last_checked_at > utcnow() - DORMANT_AFTER,
+                Source.last_parse_summary["parser_version"].astext == PARSER_VERSION,
+            )
+            stored_data = sa.case((cached_failure, None), else_=stored_data)
         with self.sessions() as session:
             source = session.execute(
                 sa.select(
@@ -504,7 +518,7 @@ class AssetService:
                     Source.parser_version,
                     Source.detected_kind,
                     Source.user_agent,
-                    sa.func.coalesce(Source.url_data, Source.payload_data),
+                    stored_data,
                 ).where(Source.id == source_id, Source.deleted_at.is_(None))
             ).one_or_none()
             if source is None:
@@ -521,7 +535,7 @@ class AssetService:
 
         read_started = perf_counter()
         _, revision, source_type, hint, old_hash, old_parser, kind, user_agent, stored_data = (
-            self._read_input(source_id)
+            self._read_input(source_id, force=force)
         )
         was_substore = kind == "SUBSTORE"
         record("database_read", read_started)
@@ -529,6 +543,8 @@ class AssetService:
         airport, index, url_host = None, None, None
         fetch_started = perf_counter()
         try:
+            if stored_data is None:
+                raise AssetError(LOCAL_BINARY)
             raw = bytes(stored_data)
             if source_type == SourceType.SUBSCRIPTION_URL:
                 url = raw.decode()
@@ -629,8 +645,22 @@ class AssetService:
                 source.content_hash = digest
             if error:
                 # A failing link never removes or hides what it produced before.
+                if (
+                    error == "INVALID_ENCODING"
+                    and source.type == SourceType.RAW_TEXT
+                    and source.parent_source_id is not None
+                    and source.format_hint in (InputFormat.AUTO, InputFormat.BASE64)
+                ):
+                    with suppress(UnicodeError):
+                        payload.decode("utf-8-sig")
+                        error = LOCAL_BINARY
                 source.last_sync_status, source.last_error_code = "FAILED", error
                 source.last_parse_summary = {"issue_count": 1, "issues": [{"code": error}]}
+                if error == LOCAL_BINARY:
+                    source.last_parse_summary["parser_version"] = PARSER_VERSION
+                    source.last_parse_summary["issues"][0]["detail"] = (
+                        "本地内容按 Base64 解码后不是 UTF-8 文本，请在父来源中提供 UTF-8 订阅文本。"
+                    )
                 return {"source_id": source_id, "status": "FAILED", "error_code": error}
             source.last_success_at = now
             if index is not None:

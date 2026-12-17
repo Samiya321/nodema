@@ -1,6 +1,7 @@
 """Sub-Store indexes materialize independent child sources; airports are detected
 from usage headers. Upstream failures never remove what was already imported."""
 
+import base64
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -90,6 +91,66 @@ def test_index_materializes_independent_children(service):
     again = service.sync_source(parent)
     assert again["children"]["created"] == 0 and again["children"]["unchanged"] == 2
     assert REMOTE not in str(service.get_source(parent))
+
+
+def test_local_binary_keeps_history_and_rechecks_changed_content(service, monkeypatch):
+    from app.ingestion import service as ingestion
+
+    entries = [{"name": "local", "source": "local", "content": LOCAL}]
+    fetcher = Fetcher(entries)
+    parent = api_source(service, fetcher)
+    sync_all(service)
+    child = children(service, parent)[0]["id"]
+    entries[0]["content"] = base64.b64encode(b"\x81\x00\x01\xffprivate").decode()
+    fetcher.index = body(entries)
+    service.sync_source(parent)
+    failed = service.sync_source(child)
+    code = "SUBSTORE_LOCAL_BASE64_NOT_UTF8"
+    assert failed["status"] == "FAILED" and failed["error_code"] == code
+    summary = service.get_source(child)["last_parse_summary"]
+    assert "UTF-8" in summary["issues"][0]["detail"]
+    assert "private" not in json.dumps(summary)
+    assert len(service.list_nodes()) == 1 and service.list_nodes()[0]["eligible"]
+    parse = ingestion.parse_document
+    attempts = []
+
+    def track(*args, **kwargs):
+        attempts.append(True)
+        return parse(*args, **kwargs)
+
+    monkeypatch.setattr(ingestion, "parse_document", track)
+    assert service._read_input(child)[-1] is None
+    assert service.sync_source(child)["error_code"] == code
+    assert not attempts
+    service.request_sync(child)
+    assert service.sync_source(child)["error_code"] == code
+    assert service.sync_source(child, force=True)["error_code"] == code
+    assert len(attempts) == 2
+    with service.sessions.begin() as session:
+        session.get(Source, child).last_checked_at = datetime.now(UTC) - timedelta(days=8)
+    assert service.sync_source(child)["error_code"] == code
+    assert len(attempts) == 3
+    monkeypatch.setattr(ingestion, "PARSER_VERSION", "synthetic-new-version")
+    assert service.sync_source(child)["error_code"] == code
+    assert len(attempts) == 4
+    entries[0]["content"] = base64.b64encode(LOCAL.encode()).decode()
+    fetcher.index = body(entries)
+    service.sync_source(parent)
+    assert service.get_source(child)["sync_requested_at"] is not None
+    assert service.sync_source(child)["status"] == "SUCCESS"
+    assert service.get_source(child)["last_error_code"] is None
+    assert len(service.list_nodes()) == 1
+
+
+def test_remote_binary_is_fetched_again(service):
+    fetcher = Fetcher([{"name": "remote", "url": REMOTE}])
+    parent = api_source(service, fetcher)
+    service.sync_source(parent)
+    child = children(service, parent)[0]["id"]
+    fetcher.remote = base64.b64encode(b"\xff\x01\x00")
+    assert service.sync_source(child)["error_code"] == "INVALID_ENCODING"
+    fetcher.remote = URI
+    assert service.sync_source(child)["status"] == "SUCCESS"
 
 
 def test_dead_api_or_dead_link_never_hides_nodes(service):
