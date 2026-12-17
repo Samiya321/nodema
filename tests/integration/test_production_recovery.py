@@ -125,3 +125,21 @@ def test_idle_timeout_while_consuming_schedule(service, db_engine, fixture_bytes
     sa.event.listen(db_engine, "after_cursor_execute", stall)
     assert service.sync_schedule()[0]["id"] == source_id
     assert delayed
+
+
+def test_publication_does_not_ship_result_rows_to_runner(
+    service, db_engine, monitor_settings, fixture_bytes
+):
+    imported(service, fixture_bytes)
+    scans = ScanService(service, monitor_settings, checker_factory=Checker)
+    run = scans.create()
+    scans.run_shard(run["id"], 0)
+    transfers = []
+
+    def inspect(conn, cursor, statement, params, context, many):
+        if cursor.description:
+            transfers.append({column.name for column in cursor.description})
+
+    sa.event.listen(db_engine, "after_cursor_execute", inspect)
+    assert scans.finalize(run["id"])["status"] == "COMPLETED"
+    assert not any("exit_ip" in columns for columns in transfers)

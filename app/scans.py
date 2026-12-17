@@ -16,7 +16,6 @@ from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import ARRAY, insert
-from sqlalchemy.orm import load_only
 
 from app.checker.batch import ListenerPool
 from app.checker.health import GLOBAL_ENVIRONMENT_ERRORS, HealthChecker
@@ -38,29 +37,36 @@ from app.database.recovery import reconnect
 from app.domain import AssetError
 
 TERMINAL = ("UP", "DOWN", "DEGRADED", "UNKNOWN", "UNSUPPORTED")
-# TestResult columns finalize publishes into node_current_status / node_daily_stats.
-PUBLISH_COLUMNS = tuple(
-    getattr(TestResult, name)
-    for name in (
-        "id",
-        "node_id",
-        "status",
-        "checked_at",
-        "error_code",
-        "exit_ip",
-        "exit_country",
-        "exit_asn",
-        "exit_asn_org",
-        "http_duration_ms",
-        "entry_country",
-        "entry_asn",
-        "probe_key",
-        "measurement_kind",
-        "udp_status",
-        "udp_duration_ms",
-        "udp_exit_ip",
+
+
+def _stage_results(session, run_id, partial):
+    session.execute(
+        sa.text("""
+            CREATE TEMP TABLE nodema_publication ON COMMIT DROP AS
+            SELECT latest.* FROM (
+                SELECT DISTINCT ON (t.node_id)
+                    t.id, t.node_id, t.status, t.checked_at, t.error_code,
+                    t.exit_ip, t.exit_country, t.exit_asn, t.exit_asn_org, t.http_duration_ms,
+                    t.entry_country, t.entry_asn, t.probe_key, t.measurement_kind,
+                    t.udp_status, t.udp_duration_ms, t.udp_exit_ip
+                FROM test_results t JOIN scan_items i USING (scan_run_id, node_id)
+                WHERE t.scan_run_id=:run_id AND i.status='DONE'
+                ORDER BY t.node_id, t.attempt_no DESC
+            ) latest
+            WHERE NOT :partial OR latest.status IN ('UP','DEGRADED')
+        """),
+        {"run_id": run_id, "partial": partial},
     )
-)
+    count, invalid = session.execute(
+        sa.text(
+            "SELECT count(*), count(*) FILTER (WHERE status <> ALL(:terminal))"
+            " FROM pg_temp.nodema_publication"
+        ),
+        {"terminal": list(TERMINAL)},
+    ).one()
+    if invalid:
+        raise AssetError("SCAN_RESULT_MISSING")
+    return count
 
 
 def now():
@@ -955,20 +961,7 @@ class ScanService:
             # separate aggregate back to the history can multiply the scans when
             # PostgreSQL has yet to analyze results for the newest run.
             with _publication_stage("read_results", report):
-                results = session.scalars(
-                    sa.select(TestResult)
-                    .options(load_only(*PUBLISH_COLUMNS, raiseload=True))
-                    .join(
-                        ScanItem,
-                        sa.and_(
-                            ScanItem.scan_run_id == TestResult.scan_run_id,
-                            ScanItem.node_id == TestResult.node_id,
-                        ),
-                    )
-                    .where(TestResult.scan_run_id == run_id, ScanItem.status == "DONE")
-                    .prefix_with("DISTINCT ON (test_results.node_id)", dialect="postgresql")
-                    .order_by(TestResult.node_id, TestResult.attempt_no.desc())
-                ).all()
+                count = _stage_results(session, run_id, bool(incomplete or pending))
             if incomplete or pending:
                 run.status = (
                     "ENVIRONMENT_ERROR"
@@ -982,78 +975,32 @@ class ScanService:
                 # Positive evidence is never caused by a broken Runner, so confirmed
                 # successes become visible now. Failures wait for a complete batch so an
                 # environment fault can never publish a batch of DOWN nodes.
-                self._publish(
-                    session, run, [r for r in results if r.status in ("UP", "DEGRADED")], report
-                )
+                self._publish(session, run, count, report)
                 return self._run_dto(run)
-            if len(results) != run.node_count:
+            if count != run.node_count:
                 raise AssetError("SCAN_RESULT_MISSING")
             # Runner summaries only aggregate completed batches: mark it before publishing.
             run.status, run.error_summary = "COMPLETED", {}
             run.finished_at = run.finished_at or now()
-            self._publish(session, run, results, report)
+            self._publish(session, run, count, report)
             return self._run_dto(run)
 
-    def _publish(self, session, run, results, report=None):
-        if not results:
+    def _publish(self, session, run, count, report=None):
+        if not count:
             return
         with _publication_stage("classification_lock", report):
             session.execute(
                 sa.text("SELECT pg_advisory_xact_lock(hashtext('nodema_shared_credentials'))")
             )
-        current_rows, stat_rows = [], []
-        for result in results:
-            if result.status not in TERMINAL:
-                raise AssetError("SCAN_RESULT_MISSING")
-            success = result.status in ("UP", "DEGRADED")
-            current_rows.append(
-                {
-                    "node_id": result.node_id,
-                    "status": result.status,
-                    "last_checked_at": result.checked_at,
-                    "last_success_at": result.checked_at if success else None,
-                    "last_error_code": result.error_code,
-                    "consecutive_failures": int(result.status == "DOWN"),
-                    "last_result_id": result.id,
-                    "last_exit_ip": result.exit_ip,
-                    "exit_observed_at": result.checked_at if success and result.exit_ip else None,
-                    "last_exit_country": result.exit_country,
-                    "last_exit_asn": result.exit_asn,
-                    "last_exit_asn_org": result.exit_asn_org,
-                    "last_http_duration_ms": result.http_duration_ms,
-                    "entry_country": result.entry_country,
-                    "entry_asn": result.entry_asn,
-                    "probe_key": result.probe_key,
-                    "measurement_kind": result.measurement_kind,
-                    "next_full_check_at": None,
-                    "udp_status": result.udp_status,
-                    "udp_duration_ms": result.udp_duration_ms,
-                    "udp_exit_ip": result.udp_exit_ip,
-                    "udp_checked_at": result.checked_at if result.udp_status else None,
-                    "udp_success_at": result.checked_at if result.udp_status == "SUCCESS" else None,
-                }
-            )
-            success, failure = (
-                int(result.status in ("UP", "DEGRADED")),
-                int(result.status == "DOWN"),
-            )
-            stats = {
-                "node_id": result.node_id,
-                "stat_date": run.scan_date,
-                "scheduled_count": 1,
-                "successful_count": success,
-                "failed_count": failure,
-                "availability_ratio": success / (success + failure) if success + failure else None,
-                "avg_http_duration_ms": result.http_duration_ms,
-            }
-            stat_rows.append(stats)
         with _publication_stage("write_status_and_daily_stats", report):
-            self._write_observations(session, current_rows, stat_rows)
             session.flush()
+            self._write_observations(session, run.scan_date)
         with _publication_stage("refresh_runner_summaries", report):
             session.execute(
-                sa.text("SELECT nodema_refresh_runner_summaries(CAST(:ids AS uuid[]))"),
-                {"ids": [r.node_id for r in results]},
+                sa.text(
+                    "SELECT nodema_refresh_runner_summaries("
+                    "ARRAY(SELECT node_id FROM pg_temp.nodema_publication))"
+                )
             )
         # Exit countries just changed: relay entries may now qualify as airport nodes.
         with _publication_stage("classify_shared_credentials", report):
@@ -1061,105 +1008,146 @@ class ScanService:
         with _publication_stage("assign_names", report):
             session.execute(sa.text("SELECT nodema_assign_names()"))
 
-    def _write_observations(self, session, current_rows, stat_rows):
-        batch_size = 1000  # Stay below PostgreSQL's bind limit while reducing SSH round trips.
-        for offset in range(0, len(current_rows), batch_size):
-            statement = insert(NodeCurrentStatus).values(current_rows[offset : offset + batch_size])
-            excluded = statement.excluded
-            updates = {key: excluded[key] for key in current_rows[0] if key != "node_id"}
-            updates["last_success_at"] = sa.func.coalesce(
-                excluded.last_success_at, NodeCurrentStatus.last_success_at
-            )
-            updates["udp_success_at"] = sa.func.coalesce(
-                excluded.udp_success_at, NodeCurrentStatus.udp_success_at
-            )
-            same_probe = excluded.probe_key == NodeCurrentStatus.probe_key
-            skipped = (excluded.measurement_kind == "SKIPPED") & same_probe
-            failures = sa.case(
-                (skipped, NodeCurrentStatus.consecutive_failures),
-                (
+    def _write_observations(self, session, scan_date):
+        result = sa.table(
+            "nodema_publication",
+            *(sa.column(column.name, column.type) for column in TestResult.__table__.columns),
+            schema="pg_temp",
+        ).c
+        success = result.status.in_(("UP", "DEGRADED"))
+        failure = result.status == "DOWN"
+        current = {
+            "node_id": result.node_id,
+            "status": result.status,
+            "last_checked_at": result.checked_at,
+            "last_success_at": sa.case((success, result.checked_at)),
+            "last_error_code": result.error_code,
+            "consecutive_failures": sa.cast(failure, sa.Integer),
+            "last_result_id": result.id,
+            "last_exit_ip": result.exit_ip,
+            "exit_observed_at": sa.case((success & (result.exit_ip != ""), result.checked_at)),
+            "last_exit_country": result.exit_country,
+            "last_exit_asn": result.exit_asn,
+            "last_exit_asn_org": result.exit_asn_org,
+            "last_http_duration_ms": result.http_duration_ms,
+            "entry_country": result.entry_country,
+            "entry_asn": result.entry_asn,
+            "probe_key": result.probe_key,
+            "measurement_kind": result.measurement_kind,
+            "next_full_check_at": sa.null(),
+            "udp_status": result.udp_status,
+            "udp_duration_ms": result.udp_duration_ms,
+            "udp_exit_ip": result.udp_exit_ip,
+            "udp_checked_at": sa.case((result.udp_status != "", result.checked_at)),
+            "udp_success_at": sa.case((result.udp_status == "SUCCESS", result.checked_at)),
+        }
+        statement = insert(NodeCurrentStatus).from_select(
+            list(current), sa.select(*current.values()).order_by(result.node_id)
+        )
+        excluded = statement.excluded
+        updates = {key: excluded[key] for key in current if key != "node_id"}
+        updates["last_success_at"] = sa.func.coalesce(
+            excluded.last_success_at, NodeCurrentStatus.last_success_at
+        )
+        updates["udp_success_at"] = sa.func.coalesce(
+            excluded.udp_success_at, NodeCurrentStatus.udp_success_at
+        )
+        same_probe = excluded.probe_key == NodeCurrentStatus.probe_key
+        skipped = (excluded.measurement_kind == "SKIPPED") & same_probe
+        failures = sa.case(
+            (skipped, NodeCurrentStatus.consecutive_failures),
+            (
+                excluded.status == "DOWN",
+                sa.case((same_probe, NodeCurrentStatus.consecutive_failures + 1), else_=1),
+            ),
+            else_=0,
+        )
+        updates["consecutive_failures"] = failures
+        hours = sa.func.least(
+            self.settings.failure_cooldown_max_hours,
+            self.settings.failure_cooldown_base_hours
+            * sa.func.power(
+                2, sa.func.least(30, failures - self.settings.failure_cooldown_threshold)
+            ),
+        )
+        updates["next_full_check_at"] = sa.case(
+            (skipped, NodeCurrentStatus.next_full_check_at),
+            (
+                sa.and_(
+                    self.settings.failure_cooldown_enabled,
                     excluded.status == "DOWN",
-                    sa.case((same_probe, NodeCurrentStatus.consecutive_failures + 1), else_=1),
+                    failures >= self.settings.failure_cooldown_threshold,
                 ),
-                else_=0,
-            )
-            updates["consecutive_failures"] = failures
-            hours = sa.func.least(
-                self.settings.failure_cooldown_max_hours,
-                self.settings.failure_cooldown_base_hours
-                * sa.func.power(
-                    2, sa.func.least(30, failures - self.settings.failure_cooldown_threshold)
-                ),
-            )
-            updates["next_full_check_at"] = sa.case(
-                (skipped, NodeCurrentStatus.next_full_check_at),
-                (
+                excluded.last_checked_at + hours * sa.text("INTERVAL '1 hour'"),
+            ),
+            else_=None,
+        )
+        for key in (
+            "last_exit_ip",
+            "exit_observed_at",
+            "last_exit_country",
+            "last_exit_asn",
+            "last_exit_asn_org",
+            "last_http_duration_ms",
+            "entry_country",
+            "entry_asn",
+        ):
+            # Preserve historical identity on fallback or missing fields for the
+            # same IP. Never attach the old IP's country/ASN to a newly seen IP.
+            updates[key] = sa.func.coalesce(excluded[key], getattr(NodeCurrentStatus, key))
+        new_exit = sa.and_(
+            excluded.last_exit_ip.is_not(None),
+            excluded.last_exit_ip.is_distinct_from(NodeCurrentStatus.last_exit_ip),
+        )
+        for key in ("last_exit_country", "last_exit_asn", "last_exit_asn_org"):
+            changed = new_exit
+            if key == "last_exit_asn_org":
+                changed = sa.or_(
+                    new_exit,
                     sa.and_(
-                        self.settings.failure_cooldown_enabled,
-                        excluded.status == "DOWN",
-                        failures >= self.settings.failure_cooldown_threshold,
+                        excluded.last_exit_asn.is_not(None),
+                        excluded.last_exit_asn.is_distinct_from(NodeCurrentStatus.last_exit_asn),
                     ),
-                    excluded.last_checked_at + hours * sa.text("INTERVAL '1 hour'"),
-                ),
-                else_=None,
-            )
-            for key in (
-                "last_exit_ip",
-                "exit_observed_at",
-                "last_exit_country",
-                "last_exit_asn",
-                "last_exit_asn_org",
-                "last_http_duration_ms",
-                "entry_country",
-                "entry_asn",
-            ):
-                # Preserve historical identity on fallback or missing fields for the
-                # same IP. Never attach the old IP's country/ASN to a newly seen IP.
-                updates[key] = sa.func.coalesce(excluded[key], getattr(NodeCurrentStatus, key))
-            new_exit = sa.and_(
-                excluded.last_exit_ip.is_not(None),
-                excluded.last_exit_ip.is_distinct_from(NodeCurrentStatus.last_exit_ip),
-            )
-            for key in ("last_exit_country", "last_exit_asn", "last_exit_asn_org"):
-                changed = new_exit
-                if key == "last_exit_asn_org":
-                    changed = sa.or_(
-                        new_exit,
-                        sa.and_(
-                            excluded.last_exit_asn.is_not(None),
-                            excluded.last_exit_asn.is_distinct_from(
-                                NodeCurrentStatus.last_exit_asn
-                            ),
-                        ),
-                    )
-                updates[key] = sa.case((changed, excluded[key]), else_=updates[key])
-            session.execute(
-                statement.on_conflict_do_update(
-                    index_elements=[NodeCurrentStatus.node_id],
-                    set_=updates,
-                    where=NodeCurrentStatus.last_checked_at < excluded.last_checked_at,
                 )
+            updates[key] = sa.case((changed, excluded[key]), else_=updates[key])
+        session.execute(
+            statement.on_conflict_do_update(
+                index_elements=[NodeCurrentStatus.node_id],
+                set_=updates,
+                where=NodeCurrentStatus.last_checked_at < excluded.last_checked_at,
             )
-            stats = insert(NodeDailyStats).values(stat_rows[offset : offset + batch_size])
-            # Several runs (or a partial then complete publication) can touch one day.
-            # GREATEST keeps it idempotent and a day with any success stays available.
-            merged = {
-                key: sa.func.greatest(getattr(NodeDailyStats, key), stats.excluded[key])
-                for key in ("scheduled_count", "successful_count", "failed_count")
-            }
-            ok, bad = merged["successful_count"], merged["failed_count"]
-            merged["availability_ratio"] = sa.case(
-                (ok + bad > 0, sa.cast(ok, sa.Numeric) / (ok + bad)), else_=None
+        )
+        daily = {
+            "node_id": result.node_id,
+            "stat_date": sa.literal(scan_date),
+            "scheduled_count": sa.literal(1),
+            "successful_count": sa.cast(success, sa.Integer),
+            "failed_count": sa.cast(failure, sa.Integer),
+            "availability_ratio": sa.case((success, 1), (failure, 0)),
+            "avg_http_duration_ms": result.http_duration_ms,
+        }
+        stats = insert(NodeDailyStats).from_select(
+            list(daily), sa.select(*daily.values()).order_by(result.node_id)
+        )
+        # Several runs (or a partial then complete publication) can touch one day.
+        # GREATEST keeps it idempotent and a day with any success stays available.
+        merged = {
+            key: sa.func.greatest(getattr(NodeDailyStats, key), stats.excluded[key])
+            for key in ("scheduled_count", "successful_count", "failed_count")
+        }
+        ok, bad = merged["successful_count"], merged["failed_count"]
+        merged["availability_ratio"] = sa.case(
+            (ok + bad > 0, sa.cast(ok, sa.Numeric) / (ok + bad)), else_=None
+        )
+        merged["avg_http_duration_ms"] = sa.func.coalesce(
+            stats.excluded.avg_http_duration_ms, NodeDailyStats.avg_http_duration_ms
+        )
+        session.execute(
+            stats.on_conflict_do_update(
+                index_elements=[NodeDailyStats.node_id, NodeDailyStats.stat_date],
+                set_=merged,
             )
-            merged["avg_http_duration_ms"] = sa.func.coalesce(
-                stats.excluded.avg_http_duration_ms, NodeDailyStats.avg_http_duration_ms
-            )
-            session.execute(
-                stats.on_conflict_do_update(
-                    index_elements=[NodeDailyStats.node_id, NodeDailyStats.stat_date],
-                    set_=merged,
-                )
-            )
+        )
 
     def retention_days(self) -> tuple[int, int]:
         """(detail, stats) days that fit the storage budgets for the current library.
