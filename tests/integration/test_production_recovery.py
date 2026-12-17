@@ -143,3 +143,19 @@ def test_publication_does_not_ship_result_rows_to_runner(
     sa.event.listen(db_engine, "after_cursor_execute", inspect)
     assert scans.finalize(run["id"])["status"] == "COMPLETED"
     assert not any("exit_ip" in columns for columns in transfers)
+
+
+def test_publication_requires_only_dml(service, db_engine, monitor_settings, fixture_bytes):
+    imported(service, fixture_bytes)
+    scans = ScanService(service, monitor_settings, checker_factory=Checker)
+    run = scans.create()
+    scans.run_shard(run["id"], 0)
+
+    def require_dml(conn, cursor, statement, params, context, many):
+        assert statement.strip().split()[0].upper() not in {"CREATE", "DROP", "ALTER", "GRANT"}
+
+    sa.event.listen(db_engine, "before_cursor_execute", require_dml)
+    try:
+        assert scans.finalize(run["id"])["status"] == "COMPLETED"
+    finally:
+        sa.event.remove(db_engine, "before_cursor_execute", require_dml)
