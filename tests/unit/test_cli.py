@@ -114,7 +114,7 @@ def test_sync_all_survives_an_unexpected_error_in_one_source(monkeypatch):
         def __init__(self):
             self.fetcher, self.synced = Fetcher(), []
 
-        def list_sources(self):
+        def sync_schedule(self):
             return [
                 {"id": i, "enabled": True, "sync_requested_at": "now", "last_sync_status": "NEVER"}
                 for i in ("a", "b", "c")
@@ -157,7 +157,7 @@ def test_sync_all_retries_timed_out_sources_once(monkeypatch):
         def __init__(self):
             self.fetcher, self.synced, self.targets = Fetcher(), [], []
 
-        def list_sources(self):
+        def sync_schedule(self):
             return [
                 {"id": i, "enabled": True, "sync_requested_at": "now", "last_sync_status": "NEVER"}
                 for i in ("slow", "dead", "stuck", "ok")

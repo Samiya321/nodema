@@ -48,12 +48,17 @@ jobs:
         run: |
           set +e
           if [ "$PENDING_ONLY" = true ]; then
-            uv run nodema source sync-all --pending-only --budget-seconds 3600 --summary
+            mode=--pending-only
           else
-            uv run nodema source sync-all --due-only --budget-seconds 3600 --summary
+            mode=--due-only
           fi
+          timeout --kill-after=5s 3595s uv run nodema source sync-all "$mode" --budget-seconds 3550 --summary
           result=$?
           set -e
+          if [ "$result" -eq 124 ]; then
+            echo "::warning::SOURCE_SYNC_BUDGET_EXHAUSTED"
+            exit 0
+          fi
           if [ "$result" -ne 0 ] && [ "$result" -ne 2 ]; then exit "$result"; fi
       - name: Look up landing IP details
         # ip-api free tier; a failed lookup only delays org names to the next run.

@@ -34,6 +34,7 @@ from app.database.models import (
     TestResult,
     UsageEvent,
 )
+from app.database.recovery import reconnect
 from app.domain import AssetError
 
 TERMINAL = ("UP", "DOWN", "DEGRADED", "UNKNOWN", "UNSUPPORTED")
@@ -933,6 +934,7 @@ class ScanService:
                 checker.close()
             Usage(self.sessions).best_effort(owner, "CHECK", **usage(outcome))
 
+    @reconnect("scan_finalize")
     def finalize(self, run_id, *, report=None):
         with _publication_stage("transaction", report), self.sessions.begin() as session:
             run = session.scalar(sa.select(ScanRun).where(ScanRun.id == run_id).with_for_update())

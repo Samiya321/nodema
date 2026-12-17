@@ -22,6 +22,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from app.catalog import Catalog
 from app.config import Settings
+from app.database.recovery import sqlstate
 from app.database.session import make_engine, session_factory
 from app.domain import AssetError, InputFormat, SourceType
 from app.exports import ExportService
@@ -67,10 +68,7 @@ def diagnose(error):
     where = (
         f" at {frames[-1].filename.rsplit('/app/', 1)[-1]}:{frames[-1].lineno}" if frames else ""
     )
-    constraint = getattr(
-        getattr(getattr(error, "orig", None), "diag", None), "constraint_name", None
-    )
-    return f"{type(error).__name__}{where}" + (f" ({constraint})" if constraint else "")
+    return f"{type(error).__name__}{where} sqlstate={sqlstate(error)}"
 
 
 def safe_command(fn):
@@ -85,7 +83,8 @@ def safe_command(fn):
         except ValidationError:
             output({"error_code": "INVALID_SETTINGS"})
             raise typer.Exit(1) from None
-        except (OperationalError, PoolTimeout):
+        except (OperationalError, PoolTimeout) as error:
+            typer.echo(f"stage={fn.__name__} {diagnose(error)}", err=True)
             output({"error_code": "DATABASE_UNAVAILABLE"})
             raise typer.Exit(1) from None
         except (typer.Exit, KeyboardInterrupt):
@@ -291,6 +290,8 @@ def _source_batches(assets, ids, timings, deadline, *, workers=None):
         assets.fetcher.prefetch(assets.fetch_targets(batch), workers=workers)
         timings["prefetch"] += perf_counter() - started
         for source_id in batch:
+            if deadline is not None and perf_counter() >= deadline:
+                return
             yield source_id, _sync_one(assets, source_id, timings)
 
 
@@ -340,7 +341,9 @@ def source_sync_all(
     for _round in range(4):
         batch = []
         at = now()
-        for source in assets.list_sources():
+        if deadline is not None and perf_counter() >= deadline:
+            break
+        for source in assets.sync_schedule():
             if not source["enabled"] or source["id"] in seen:
                 continue
             requested = source["sync_requested_at"] is not None
@@ -382,7 +385,7 @@ def source_sync_all(
     _retry_timeouts(assets, results, timings, deadline)
     from app import share_links
 
-    if not deferred:
+    if not deferred and (deadline is None or perf_counter() < deadline):
         try:
             share_links.fill_missing(assets.sessions)
         except Exception as error:  # noqa: BLE001 - QR links must never fail a source sync

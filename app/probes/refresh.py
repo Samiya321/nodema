@@ -17,6 +17,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 
 from app.database.models import GradingPolicy, NodeGrade
+from app.database.recovery import reconnect
 from app.grading import (
     CARRIERS,
     FAILURE_WINDOW,
@@ -89,7 +90,7 @@ def load(session, fresh_hours: int):
                 " FROM node_daily_stats"
                 " WHERE stat_date>(now() AT TIME ZONE 'Asia/Shanghai')::date-7"
                 " GROUP BY node_id"
-            )
+            ).execution_options(yield_per=2000)
         )
     }
     since = datetime.now(UTC) - WINDOW
@@ -100,7 +101,7 @@ def load(session, fresh_hours: int):
             "SELECT target,prefix,purpose,vantage,peak,measured_at,probe_asn,probe_city,"
             "sent,received,"
             "rtt_avg,jitter FROM entry_probe_results WHERE measured_at>:since"
-        ),
+        ).execution_options(yield_per=2000),
         {"since": since},
     ):
         sample = Sample(
@@ -311,6 +312,7 @@ def reach_refresh_due(session, last, moment):
     )
 
 
+@reconnect("grade_refresh")
 def refresh(sessions, settings, *, if_due: bool = False, clock=None) -> dict:
     started = perf_counter()
     with sessions.begin() as session:
@@ -354,7 +356,7 @@ def refresh(sessions, settings, *, if_due: bool = False, clock=None) -> dict:
                     NodeGrade.node_id,
                     NodeGrade.vantage,
                     *(getattr(NodeGrade, key) for key in EXPORT_FIELDS),
-                )
+                ).execution_options(yield_per=2000)
             )
         }
         after = {

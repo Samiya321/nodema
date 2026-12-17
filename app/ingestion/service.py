@@ -9,8 +9,10 @@ from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import defer
 
 from app.database.models import Node, NodeSource, Source, short_id_sequence
+from app.database.recovery import reconnect
 from app.domain import (
     AssetError,
     InputFormat,
@@ -131,8 +133,10 @@ class AssetService:
         }
 
     @staticmethod
-    def _source(session, source_id, *, lock=False):
+    def _source(session, source_id, *, lock=False, skip_body=False):
         query = sa.select(Source).where(Source.id == source_id, Source.deleted_at.is_(None))
+        if skip_body:
+            query = query.options(defer(Source.payload_data, raiseload=True))
         if lock:
             query = query.with_for_update()
         source = session.scalar(query)
@@ -252,6 +256,28 @@ class AssetService:
             session.add(source)
             session.flush()
             return self._source_dto(source)
+
+    @reconnect("sync_schedule")
+    def sync_schedule(self):
+        with self.sessions() as session:
+            return (
+                session.execute(
+                    sa.select(
+                        Source.id,
+                        Source.enabled,
+                        Source.created_at,
+                        Source.sync_interval_seconds,
+                        Source.last_checked_at,
+                        Source.last_success_at,
+                        Source.last_sync_status,
+                        Source.sync_requested_at,
+                    )
+                    .where(Source.enabled, Source.deleted_at.is_(None))
+                    .order_by(Source.created_at, Source.id)
+                )
+                .mappings()
+                .all()
+            )
 
     def list_sources(self, *, include_deleted=False):
         with self.sessions() as session:
@@ -438,6 +464,7 @@ class AssetService:
                 **{k: metrics.get(k, 0) for k in ("source_requests", "source_response_bytes")},
             )
 
+    @reconnect("sync_targets")
     def fetch_targets(self, source_ids) -> list[tuple[str, str | None]]:
         """(url, user_agent) of the enabled subscription sources among source_ids."""
         if not source_ids:
@@ -464,26 +491,39 @@ class AssetService:
         )
         return body, {}
 
+    @reconnect("sync_read")
+    def _read_input(self, source_id):
+        with self.sessions() as session:
+            source = session.execute(
+                sa.select(
+                    Source.enabled,
+                    Source.revision,
+                    Source.type,
+                    Source.format_hint,
+                    Source.applied_hash,
+                    Source.parser_version,
+                    Source.detected_kind,
+                    Source.user_agent,
+                    sa.func.coalesce(Source.url_data, Source.payload_data),
+                ).where(Source.id == source_id, Source.deleted_at.is_(None))
+            ).one_or_none()
+            if source is None:
+                raise AssetError("SOURCE_NOT_FOUND")
+            if not source.enabled:
+                raise AssetError("SOURCE_DISABLED")
+            self._verify_keys(session)
+            return source
+
     def _sync_source(self, source_id: UUID, *, force=False, timings=None):
         def record(phase, started):
             if timings is not None:
                 timings[phase] = timings.get(phase, 0) + perf_counter() - started
 
         read_started = perf_counter()
-        with self.sessions() as session:
-            source = self._source(session, source_id)
-            if not source.enabled:
-                raise AssetError("SOURCE_DISABLED")
-            self._verify_keys(session)
-            revision, source_type, hint = source.revision, source.type, source.format_hint
-            old_hash, old_parser = source.applied_hash, source.parser_version
-            was_substore = source.detected_kind == "SUBSTORE"
-            user_agent = source.user_agent
-            stored_data = (
-                source.url_data
-                if source_type == SourceType.SUBSCRIPTION_URL
-                else source.payload_data
-            )
+        _, revision, source_type, hint, old_hash, old_parser, kind, user_agent, stored_data = (
+            self._read_input(source_id)
+        )
+        was_substore = kind == "SUBSTORE"
         record("database_read", read_started)
         payload, report, error, digest = None, None, None, None
         airport, index, url_host = None, None, None
@@ -553,6 +593,7 @@ class AssetService:
         finally:
             record("database_write", write_started)
 
+    @reconnect("sync_write")
     def _apply_sync(
         self,
         source_id,
@@ -571,7 +612,7 @@ class AssetService:
         with self.sessions.begin() as session:
             if index is not None:
                 self._lock_source_urls(session)
-            source = self._source(session, source_id, lock=True)
+            source = self._source(session, source_id, lock=True, skip_body=True)
             if source.revision != revision:
                 raise AssetError("SOURCE_CHANGED_RETRY")
             source.last_checked_at = source.updated_at = now
@@ -583,9 +624,9 @@ class AssetService:
             elif source.detected_kind == "UNKNOWN" and error is None:
                 source.detected_kind = "SELF_HOSTED"
             if payload is not None and digest is not None:
+                if source.content_hash != digest:
+                    source.payload_data = bytes(payload)
                 source.content_hash = digest
-                # Latest fetched snapshot, including failed/partial input, is stored as plaintext.
-                source.payload_data = bytes(payload)
             if error:
                 # A failing link never removes or hides what it produced before.
                 source.last_sync_status, source.last_error_code = "FAILED", error
