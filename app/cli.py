@@ -309,6 +309,14 @@ def _retry_timeouts(assets, results, timings, deadline):
         results[positions[source_id]] = {**result, "retried": True}
 
 
+@source_app.command("encoding-summary")
+@safe_command
+def source_encoding_summary():
+    from app.diagnose import encoding_summary
+
+    output(encoding_summary(service().sessions))
+
+
 @source_app.command("sync-all")
 @safe_command
 def source_sync_all(

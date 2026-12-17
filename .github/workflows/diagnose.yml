@@ -3,6 +3,10 @@ name: Diagnose untestable nodes
 # field names, never values), written to the run summary. ~3 MB + ~15 MB (recently checked configs) of Neon transfer.
 on:
   workflow_dispatch:
+    inputs:
+      encoding_only:
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -25,11 +29,16 @@ jobs:
         with:
           python-version: '3.12'
       - run: uv sync --frozen
+      - name: Classify saved encoding failures
+        if: inputs.encoding_only
+        run: uv run nodema source encoding-summary
       - name: Count conversion rejection reasons
+        if: '!inputs.encoding_only'
         run: |
           uv run nodema node unsupported-reasons --limit 60 | tee reasons.json
           { echo '```json'; cat reasons.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Outcomes of the newer conversion mappings, unreadable protocol names
+        if: '!inputs.encoding_only'
         run: |
           uv run nodema node mapping-outcomes | tee mappings.json
           { echo '```json'; cat mappings.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

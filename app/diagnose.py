@@ -15,6 +15,59 @@ from app.domain import AssetError, Unsupported
 BATCH = 1000
 
 
+def _encoding_class(body):
+    if not body:
+        return "MISSING"
+    for signature, kind in (
+        (b"\x89PNG\r\n\x1a\n", "PNG"),
+        (b"\xff\xd8\xff", "JPEG"),
+        (b"GIF8", "GIF"),
+        (b"RIFF", "RIFF"),
+        (b"PK\x03\x04", "ZIP"),
+        (b"\x1f\x8b", "GZIP"),
+        (b"%PDF-", "PDF"),
+        (b"\x7fELF", "ELF"),
+        (b"\x00asm", "WASM"),
+        (b"\xfd7zXZ", "XZ"),
+    ):
+        if body.startswith(signature):
+            return kind
+    if body.startswith((b"\xff\xfe", b"\xfe\xff")):
+        encoding = "utf-16"
+    elif b"\x00" in body:
+        return "BINARY_NUL"
+    else:
+        encoding = "gb18030"
+    try:
+        text = body.decode(encoding)
+    except UnicodeError:
+        return "UNRECOGNIZED"
+    label = "UTF16_BOM" if encoding == "utf-16" else "POSSIBLE_GB18030"
+    if text.lstrip().lower().startswith(("<html", "<!doctype html")):
+        return label + "_HTML"
+    if "://" in text or "proxies:" in text or '"outbounds"' in text:
+        return label + "_SUBSCRIPTION_MARKERS"
+    return label + "_OTHER"
+
+
+def encoding_summary(sessions):
+    """Classify stored failures only. Content-Type isn't retained by ingestion."""
+    counts = Counter()
+    with sessions.begin() as session:
+        session.execute(sa.text("SET TRANSACTION READ ONLY"))
+        snapshots = session.scalars(
+            sa.text(
+                "SELECT payload_data FROM sources WHERE deleted_at IS NULL"
+                " AND last_error_code='INVALID_ENCODING'"
+            ).execution_options(yield_per=8)
+        )
+        for body in snapshots:
+            size = len(body or b"")
+            bucket = "lt1K" if size < 1024 else "lt64K" if size < 65536 else "ge64K"
+            counts[f"{bucket}_{_encoding_class(body)}"] += 1
+    return dict(counts)
+
+
 def unsupported_reasons(sessions, *, limit: int = 30) -> dict:
     """Re-run the runtime conversion for every node whose current status is UNSUPPORTED."""
     reasons: Counter = Counter()
