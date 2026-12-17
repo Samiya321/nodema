@@ -5,13 +5,15 @@ so it is safe in public Actions logs.
 """
 
 import json
+import re
 from collections import Counter
 
 import sqlalchemy as sa
 
 from app.conversion import to_mihomo
 from app.domain import AssetError, Unsupported
-from app.parsers.core import _decode64, parse_document
+from app.ingestion.fetcher import read_body
+from app.parsers.core import MAX_BYTES, _decode64, parse_document
 
 BATCH = 1000
 
@@ -23,10 +25,14 @@ def _encoding_class(body):
         text = body.decode("utf-8-sig").strip()
     except UnicodeError:
         return _binary_class(body)
+    if len(text) % 2 == 0 and re.fullmatch("[0-9a-fA-F]{32,}", text):
+        return "HEX_TEXT"
     try:
         inner = _decode64(text)
     except AssetError:
         return "UTF8_OTHER"
+    if b"\x00" in inner:
+        return "BASE64_" + _binary_class(inner)
     try:
         inner.decode("utf-8-sig")
     except UnicodeError:
@@ -34,7 +40,20 @@ def _encoding_class(body):
     return "BASE64_UTF8"
 
 
+def _parsed(body):
+    try:
+        return bool(parse_document(body).nodes)
+    except AssetError:
+        return False
+
+
 def _binary_class(body):
+    if body.startswith(b"\x1f\x8b"):
+        try:
+            unpacked = read_body([body], b"gzip", MAX_BYTES)
+        except AssetError:
+            return "GZIP_INVALID"
+        return "GZIP_PARSED" if _parsed(unpacked) else "GZIP_OTHER"
     for signature, kind in (
         (b"Salted__", "SALTED"),
         (b"\x89PNG\r\n\x1a\n", "PNG"),
@@ -42,7 +61,6 @@ def _binary_class(body):
         (b"GIF8", "GIF"),
         (b"RIFF", "RIFF"),
         (b"PK\x03\x04", "ZIP"),
-        (b"\x1f\x8b", "GZIP"),
         (b"%PDF-", "PDF"),
         (b"\x7fELF", "ELF"),
         (b"\x00asm", "WASM"),
@@ -50,22 +68,31 @@ def _binary_class(body):
     ):
         if body.startswith(signature):
             return kind
-    if body.startswith((b"\xff\xfe", b"\xfe\xff")):
-        encoding = "utf-16"
+    markers = any(term in body for term in (b"://", b"proxies:", b'"outbounds"', b"[Proxy]"))
+    if body.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
+        encoding, label = "utf-32", "UTF32_BOM"
+    elif body.startswith((b"\xff\xfe", b"\xfe\xff")):
+        encoding, label = "utf-16", "UTF16_BOM"
     elif b"\x00" in body:
-        return "BINARY_NUL"
+        if len(body) % 2 == 0:
+            for offset, codec, kind in ((1, "utf-16-le", "UTF16_LE"), (0, "utf-16-be", "UTF16_BE")):
+                if body[offset::2].count(0) > len(body) // 4:
+                    try:
+                        if _parsed(body.decode(codec).encode()):
+                            return kind + "_PARSED"
+                    except UnicodeError:
+                        pass
+        return "SUBSCRIPTION_MARKERS" if markers else "BINARY_NUL"
     else:
-        encoding = "gb18030"
+        encoding, label = "gb18030", "POSSIBLE_GB18030"
     try:
         text = body.decode(encoding)
     except UnicodeError:
-        return "UNRECOGNIZED"
-    label = "UTF16_BOM" if encoding == "utf-16" else "POSSIBLE_GB18030"
-    try:
-        if parse_document(text.encode()).nodes:
-            return label + "_PARSED"
-    except AssetError:
-        pass
+        if markers:
+            return "SUBSCRIPTION_MARKERS"
+        return "BINARY_CONTROL" if re.search(rb"[\x01-\x08\x0e-\x1f]", body) else "UNRECOGNIZED"
+    if _parsed(text.encode()):
+        return label + "_PARSED"
     if text.lstrip().lower().startswith(("<html", "<!doctype html")):
         return label + "_HTML"
     if "://" in text or "proxies:" in text or '"outbounds"' in text:

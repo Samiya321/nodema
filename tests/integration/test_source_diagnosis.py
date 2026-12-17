@@ -1,4 +1,5 @@
 import base64
+import gzip
 import json
 
 import sqlalchemy as sa
@@ -32,3 +33,20 @@ def test_diagnosis_checks_the_inner_bytes_that_failed(fixture_bytes):
     encoded = fixture_bytes("sample_vless.txt").decode().encode("utf-16")
     assert diagnose._encoding_class(base64.b64encode(encoded)) == "BASE64_UTF16_BOM_PARSED"
     assert diagnose._encoding_class(b"ordinary text!") == "UTF8_OTHER"
+
+
+def test_encoding_diagnosis_distinguishes_wrappers_and_binary_noise(fixture_bytes):
+    valid = fixture_bytes("sample_vless.txt").strip()
+    for inner, expected in (
+        (valid.decode().encode("utf-16-le"), "UTF16_LE_PARSED"),
+        (gzip.compress(valid), "GZIP_PARSED"),
+        (gzip.compress(b"no matches"), "GZIP_OTHER"),
+        (b"\xff\x80\x10" + valid, "SUBSCRIPTION_MARKERS"),
+        (b"\x00\xff\x80" * 30, "BINARY_NUL"),
+        (b"\x1f\x8b\xff", "GZIP_INVALID"),
+    ):
+        assert diagnose._encoding_class(base64.b64encode(inner)) == "BASE64_" + expected
+
+
+def test_encoding_diagnosis_distinguishes_a_hex_string_from_a_subscription():
+    assert diagnose._encoding_class(b"abcd" * 16) == "HEX_TEXT"
