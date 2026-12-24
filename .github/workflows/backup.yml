@@ -2,7 +2,9 @@ name: Encrypted database backup
 run-name: ${{ inputs.monitor_retry && 'Maintenance retry · backup' || 'Encrypted database backup' }}
 on:
   schedule:
-    - cron: '41 16 * * *' # 00:41 Asia/Shanghai, before the daily check
+    # 10:11 Asia/Shanghai. GitHub often starts it hours late, which still lands in the daytime,
+    # away from the daily check and the archive job.
+    - cron: '11 2 * * *'
   workflow_dispatch:
     inputs:
       monitor_retry:
@@ -34,7 +36,7 @@ jobs:
     needs: window
     if: needs.window.outputs.skip != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 55
     env:
       DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL || secrets.DATABASE_URL }}
       ENCRYPTION_KEY_B64: ${{ secrets.ENCRYPTION_KEY_B64 }}
@@ -54,7 +56,13 @@ jobs:
           python-version: '3.12'
       - id: dependencies
         run: uv sync --frozen
-      - run: uv run nodema backup --output-file backups/database.nma --docker-client
+      - name: Back up, trying up to three times
+        run: |
+          for pause in 120 300 0; do
+            uv run nodema backup --output-file backups/database.nma --docker-client && exit 0
+            sleep "$pause"
+          done
+          exit 1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: encrypted-database-${{ github.run_id }}

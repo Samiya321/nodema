@@ -243,15 +243,13 @@ def main():
         )
         last = state.get("last_daily") if state else None
         leased = job == "daily" and last and last["lease_active"]
-        if previous_alert:
-            decision = "escalate"
-        elif leased:
-            decision = "waiting"
-        else:
-            decision = repair_decision(runs, job, now)
+        decision = "waiting" if leased else repair_decision(runs, job, now)
         messages.append(f"- {job}: {decision}")
+        if previous_alert:
+            # Keep the incident open while the next daily attempt runs.
+            issues.add(previous_alert)
         if decision == "escalate":
-            issues.add(previous_alert or ESCALATED[job])
+            issues.add(ESCALATED[job])
         elif decision == "dispatch" and apply:
             try:
                 gh(
