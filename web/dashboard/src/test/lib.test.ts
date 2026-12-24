@@ -19,7 +19,15 @@ import {
 import { normalizeRoute, pageHref, readPageParam } from "../lib/router";
 import { computeAsnStats } from "../pages/nodes/NodeAsnView";
 import { CURATED_DEFAULTS, CURATED_RULES, isCurated } from "../pages/exports/curated";
-import type { ExportFilterSpec, NodeListItem } from "../types/api";
+import { systemChecks } from "../pages/overview/health";
+import { todoItems } from "../pages/overview/todo";
+import type {
+  ExportFilterSpec,
+  ExportProfile,
+  NodeListItem,
+  OverviewRecovery,
+  OverviewStatus,
+} from "../types/api";
 
 describe("format helpers", () => {
   it("formats bytes, percentages, ms, flags, and operator labels", () => {
@@ -182,3 +190,29 @@ describe("filters, sorting, and export summaries", () => {
   });
 });
 
+
+describe("home page to-do list", () => {
+  const ops: OverviewStatus = {
+    observed_at: "2026-12-25T00:00:00Z",
+    daily_enabled: true,
+    probe_enabled: false,
+    last_daily: { id: "scan-1", status: "COMPLETED" },
+    last_complete: { id: "scan-1", finished_at: "2026-12-23T00:00:00Z" },
+    daily_history: [],
+    sources: { total: 0, roots: 0, children: 0, pending: 0 },
+    exports: { active: 1, serving: 1, pending: 0, unavailable: 0 },
+  };
+  const recovery = { backup_available: true, backup: { created_at: "2026-12-24T23:00:00Z" }, drill_available: true };
+
+  it("lists only what needs a decision, broken things first", () => {
+    const checks = systemChecks(ops, recovery as OverviewRecovery, false);
+    const failed = { id: "e1", name: "日常", status: "FAILED", serving: false } as ExportProfile;
+    const items = todoItems([failed], checks, {
+      broken: 0,
+      never_worked: 0,
+      groups: [],
+      airports: [{ risk: "soon", total: 1, name: "测试机场", expires_at: null }],
+    });
+    expect(items.map((i) => i.key)).toEqual(["sub-e1", "sys-daily", "air-soon"]);
+  });
+});

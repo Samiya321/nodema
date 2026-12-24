@@ -450,7 +450,7 @@
     box-shadow: 0 0 0 2px var(--accent-soft);
   }
   50% {
-    box-shadow: 0 0 0 5px rgb(59 91 253 / 0.24);
+    box-shadow: 0 0 0 5px var(--accent-ring);
   }
 }
 

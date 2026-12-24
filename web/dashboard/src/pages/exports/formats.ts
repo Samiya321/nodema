@@ -10,6 +10,12 @@ export const FORMATS: ReadonlyArray<[ExportFormat, string]> = [
   ["csv", "CSV 报告"],
 ];
 
+/** The format without the notes in brackets, for tight places. */
+export function formatName(format: ExportFormat): string {
+  const label = FORMATS.find(([key]) => key === format)?.[1] ?? format;
+  return label.split("（")[0];
+}
+
 export const EXPORT_STATES: Record<string, [string, Tone]> = {
   READY: ["可用", "ok"],
   UPDATING: ["更新中", "info"],

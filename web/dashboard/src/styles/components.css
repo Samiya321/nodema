@@ -251,7 +251,7 @@
   padding: 0 5px;
   border-radius: var(--r-pill);
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
   font-size: 11px;
   font-weight: 700;
 }
@@ -862,7 +862,7 @@
 
 .page-btn.is-current {
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
   font-weight: 600;
 }
 

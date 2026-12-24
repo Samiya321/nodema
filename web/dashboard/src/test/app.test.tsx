@@ -237,6 +237,10 @@ function createMockApi({ authenticated = true, detail = {} }: { authenticated?: 
       return jsonResponse([{ id: "prov-1", name: "测试机场" }]);
     }
 
+    if (url === "/api/exports/exp-1/link") {
+      return jsonResponse({ id: "exp-1", token: "synthetic-link-token" });
+    }
+
     if (url === "/api/exports") {
       return jsonResponse([
         {
@@ -296,13 +300,31 @@ describe("Nodema Dashboard App", () => {
     expect(await screen.findByRole("heading", { name: "总览" })).toBeInTheDocument();
   });
 
-  it("renders overview metrics and navigates to nodes list and share QR modal", async () => {
+  it("copies a subscription link and scans a node from the home page", async () => {
+    const { calls } = createMockApi({ authenticated: true });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "复制「日本主力订阅」的订阅链接" }));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        `${window.location.origin}/subscriptions/exp-1?token=synthetic-link-token`,
+      ),
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: /^日本/ }));
+    await waitFor(() => expect(calls.some((c) => c.includes("exit_country=JP"))).toBe(true));
+    fireEvent.click(await screen.findByRole("button", { name: /扫码使用/ }));
+    expect(await screen.findByRole("dialog", { name: "节点二维码" })).toBeInTheDocument();
+  });
+
+  it("navigates to nodes list and share QR modal", async () => {
     createMockApi({ authenticated: true });
     render(<App />);
 
     expect(await screen.findByRole("heading", { name: "总览" })).toBeInTheDocument();
-    expect(await screen.findByText("当前可用节点")).toBeInTheDocument();
-    expect(await screen.findByText("100")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "可用节点 100" })).toBeInTheDocument();
 
     window.location.hash = "#/nodes";
     fireEvent(window, new HashChangeEvent("hashchange"));

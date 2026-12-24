@@ -1,5 +1,11 @@
 import { CopyTextButton, Modal } from "../../components/ui";
 
+export function subscriptionUrl(id: string, token: string): string {
+  const url = new URL(`/subscriptions/${id}`, window.location.origin);
+  url.searchParams.set("token", token);
+  return url.href;
+}
+
 export function SubscriptionLinkModal({
   id,
   token,
@@ -9,9 +15,7 @@ export function SubscriptionLinkModal({
   token: string;
   onClose: () => void;
 }) {
-  const url = new URL(`/subscriptions/${id}`, window.location.origin);
-  url.searchParams.set("token", token);
-  const href = url.href;
+  const href = subscriptionUrl(id, token);
 
   return (
     <Modal title="私有订阅链接" onClose={onClose}>
