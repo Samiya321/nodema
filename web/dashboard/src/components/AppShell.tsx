@@ -127,7 +127,7 @@ function PipelineBar() {
                   className="status-pill pill-mute"
                   title="从未同步成功的链接（多为上游失效），节点不受影响"
                 >
-                  {deadLinks} 链接失效
+                  {deadLinks} 从未成功
                 </a>
               )}
             </div>
@@ -216,11 +216,18 @@ export function AppShell({
   children,
 }: {
   currentPage: PageName;
-  onLogout: () => void;
+  onLogout: () => Promise<void>;
   loggingOut: boolean;
   children: React.ReactNode;
 }) {
-  const { theme, cycleTheme, pipeline, shareNode, closeShareNode } = useApp();
+  const { theme, cycleTheme, pipeline, shareNode, closeShareNode, toast } = useApp();
+  const logout = async () => {
+    try {
+      await onLogout();
+    } catch {
+      toast("退出失败，你仍处于登录状态，请重试。", "bad");
+    }
+  };
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(RAIL_STORAGE_KEY) === "true";
@@ -365,7 +372,7 @@ export function AppShell({
                   disabled={loggingOut}
                   onClick={() => {
                     setMoreOpen(false);
-                    onLogout();
+                    void logout();
                   }}
                 >
                   <LogOut size={16} />
@@ -434,7 +441,7 @@ export function AppShell({
             className="nav-link nav-logout"
             disabled={loggingOut}
             title="退出登录"
-            onClick={onLogout}
+            onClick={() => void logout()}
           >
             <LogOut size={18} className="nav-icon" />
             <span className="nav-label">退出</span>

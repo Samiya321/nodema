@@ -100,6 +100,7 @@ function ImportSection({ onImported }: { onImported: () => void }) {
 
     const agg: BulkSourceResult = { created: 0, duplicates: 0, invalid: 0, items: [] };
     let stoppedError: string | undefined;
+    let savedLines = 0;
     try {
       for (const [idx, part] of parts.entries()) {
         if (!part.urls.trim()) continue;
@@ -112,6 +113,7 @@ function ImportSection({ onImported }: { onImported: () => void }) {
         agg.duplicates += saved.duplicates;
         agg.invalid += saved.invalid;
         agg.items.push(...saved.items);
+        savedLines = part.start_line - 1 + part.urls.split("\n").length;
       }
     } catch (err) {
       stoppedError = errorText(err instanceof ApiError ? err.code : "OPERATION_FAILED");
@@ -121,10 +123,9 @@ function ImportSection({ onImported }: { onImported: () => void }) {
     }
 
     setBulkReport({ result: agg, stoppedError });
-    if (agg.created > 0) {
-      setUrls("");
-      onImported();
-    }
+    if (stoppedError) setUrls(raw.slice(savedLines).join("\n"));
+    else if (agg.created > 0) setUrls("");
+    if (agg.created > 0) onImported();
   };
 
   const submitRawText = async (e: React.FormEvent) => {
@@ -257,7 +258,7 @@ function ImportSection({ onImported }: { onImported: () => void }) {
         <div className="stack-sm" aria-live="polite">
           {bulkReport.stoppedError && (
             <div className="callout callout-bad">
-              保存到一半出错（{bulkReport.stoppedError}），之前的部分已保存，可重新提交剩余行。
+              保存到一半出错（{bulkReport.stoppedError}），之前的部分已保存，没保存的行还在输入框里，可直接重新提交。
             </div>
           )}
           <div className="callout callout-info row-between">

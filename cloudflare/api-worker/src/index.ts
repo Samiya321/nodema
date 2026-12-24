@@ -721,7 +721,7 @@ export async function handle(
               "last_parse_summary='{}'::jsonb",
             );
           const needsSync =
-            "payload" in data || "format_hint" in data || data.enabled === true;
+            "payload" in data || "format_hint" in data || (data.enabled === true && !existing.enabled);
           if (needsSync) sets.push("sync_requested_at=NOW()");
           const saved = (
             await rows(

@@ -29,7 +29,7 @@ import {
   type NodeSortKey,
   type SortDir,
 } from "../lib/filters";
-import { formatNumber } from "../lib/format";
+import { formatNumber, percentToRatio } from "../lib/format";
 import { BUCKETS, BUCKET_HINT, BUCKET_TEXT, VANTAGES, bucketOfNode } from "../lib/grades";
 import { pageHref, type PageName } from "../lib/router";
 import { useApp } from "../state/AppContext";
@@ -151,7 +151,7 @@ export function NodesPage({
     const v = params.get("vantage");
     if (v) out.vantage = v;
     for (const k of PERCENT_KEYS) {
-      if (out[k]) out[k] = String(Number(out[k]) / 100);
+      if (out[k]) out[k] = String(percentToRatio(out[k]));
     }
     return out;
   }, [filters, params]);
@@ -179,6 +179,7 @@ export function NodesPage({
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(getReadRevision);
   const reqIdRef = useRef(0);
+  const loadedKeyRef = useRef("");
 
   // Providers (loaded on demand for filter drawer or provider_id chip)
   const [providers, setProviders] = useState<ProviderItem[]>([]);
@@ -195,15 +196,8 @@ export function NodesPage({
 
   useEffect(() => subscribeReadRevision(() => setRevision(getReadRevision())), []);
 
-  const queryKey = JSON.stringify({
-    view,
-    listQuery,
-    apiFilters,
-    sqlSort,
-    pageIndex,
-    size,
-    revision,
-  });
+  const viewKey = JSON.stringify({ view, listQuery, apiFilters, sqlSort, pageIndex, size });
+  const queryKey = `${revision}:${viewKey}`;
 
   useEffect(() => {
     const reqId = ++reqIdRef.current;
@@ -233,6 +227,7 @@ export function NodesPage({
     work.then(
       (result) => {
         if (reqId !== reqIdRef.current) return;
+        loadedKeyRef.current = viewKey;
         setData(result);
         setLoading(false);
         setRefreshing(false);
@@ -244,9 +239,10 @@ export function NodesPage({
         const msg = errorText(err instanceof ApiError ? err.code : "OPERATION_FAILED");
         setLoading(false);
         setRefreshing(false);
-        if (data) {
+        if (data && loadedKeyRef.current === viewKey) {
           toast(msg, "bad");
         } else {
+          setData(null);
           setError(msg);
         }
       },

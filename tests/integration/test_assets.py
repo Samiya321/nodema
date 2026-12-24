@@ -293,8 +293,10 @@ def test_pause_update_and_synthetic_100(service, fixture_bytes):
     service.update_source(source, kind="AUTO")
     with pytest.raises(AssetError, match="SOURCE_DISABLED"):
         service.sync_source(source)
-    service.update_source(source, enabled=True)
+    assert service.update_source(source, enabled=True)["sync_requested_at"]
     assert service.sync_source(source)["status"] == "UNCHANGED"
+    renamed = service.update_source(source, name="renamed again", enabled=True)
+    assert renamed["sync_requested_at"] is None
 
 
 def test_bulk_import_crosses_batch_boundary_with_few_roundtrips(service, db_engine, fixture_bytes):

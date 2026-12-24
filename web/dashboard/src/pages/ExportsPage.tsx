@@ -32,7 +32,14 @@ import {
   exportSummaryParts,
   seedExportFiltersFromParams,
 } from "../lib/filters";
-import { formatBytes, formatDate, formatNumber, type Tone } from "../lib/format";
+import {
+  formatBytes,
+  formatDate,
+  formatNumber,
+  percentToRatio,
+  ratioToPercent,
+  type Tone,
+} from "../lib/format";
 import { BUCKET_TEXT, VANTAGES } from "../lib/grades";
 import {
   LINEAGE_PAGE_SIZE,
@@ -204,7 +211,7 @@ function ExportFormModal({
       const val = initialSpec[s.key];
       if (val === undefined || val === null) out[s.key] = "";
       else if (typeof val === "boolean") out[s.key] = String(val);
-      else if (PERCENT_KEYS.has(s.key)) out[s.key] = String(Number(val) * 100);
+      else if (PERCENT_KEYS.has(s.key)) out[s.key] = ratioToPercent(val as number);
       else if (Array.isArray(val)) out[s.key] = val.join(",");
       else out[s.key] = String(val);
     }
@@ -239,7 +246,7 @@ function ExportFormModal({
     for (const s of extraAdvSpecs) {
       const raw = (advValues[s.key] || "").trim();
       if (!raw) continue;
-      if (PERCENT_KEYS.has(s.key)) f[s.key] = Number(raw) / 100;
+      if (PERCENT_KEYS.has(s.key)) f[s.key] = percentToRatio(raw);
       else if (BOOL_KEYS.has(s.key)) f[s.key] = raw === "true";
       else f[s.key] = raw;
     }

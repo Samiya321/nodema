@@ -167,9 +167,6 @@ export function App() {
       await api("/session", { method: "DELETE" });
       channelRef.current?.postMessage("logout");
       enterLoggedOut();
-    } catch {
-      // Keep user in app and let ApiError / network toast inform if needed
-      enterLoggedOut("退出请求失败，已清除本地状态。");
     } finally {
       setLoggingOut(false);
     }
@@ -203,7 +200,7 @@ export function App() {
   return (
     <AppProvider authenticated={authState.status === "authenticated"}>
       {authState.status === "authenticated" ? (
-        <AppShell currentPage={route.name} onLogout={() => void handleLogout()} loggingOut={loggingOut}>
+        <AppShell currentPage={route.name} onLogout={handleLogout} loggingOut={loggingOut}>
           <PageErrorBoundary resetKey={route.href}>{renderPage()}</PageErrorBoundary>
         </AppShell>
       ) : (

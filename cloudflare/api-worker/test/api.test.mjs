@@ -202,6 +202,11 @@ print(json.dumps(s.sync_source(UUID('${sourceId}')),default=str))`),
         ).json();
         assert.equal(updated.pipeline.dispatched, false);
         assert.equal(updated.user_agent, "custom-agent/1");
+        const patchSource = async (data) =>
+          (await request(`/api/sources/${saved.id}`, { method: "PATCH", data })).json();
+        assert.equal((await patchSource({ name: "renamed", enabled: true })).pipeline, undefined);
+        await patchSource({ enabled: false });
+        assert.equal((await patchSource({ enabled: true })).pipeline.dispatched, false);
         const directory = await (await request("/api/sources")).json();
         const smallDirectory = await (await request("/api/sources?view=dashboard")).json();
         assert.deepEqual(smallDirectory.map((item) => item.id), directory.map((item) => item.id));

@@ -143,6 +143,15 @@ export function formatBytes(value?: number | null): string {
   return (i ? n.toFixed(n >= 100 ? 0 : 1) : String(n)) + " " + units[i];
 }
 
+/** 页面上的百分数（29）与接口的比例（0.29）互转，去掉浮点误差。 */
+export function percentToRatio(percent: string | number): number {
+  return Number((Number(percent) / 100).toFixed(6));
+}
+
+export function ratioToPercent(ratio: string | number): string {
+  return String(Number((Number(ratio) * 100).toFixed(4)));
+}
+
 export function formatPercent(value?: number | null, digits = 1): string {
   if (value === null || value === undefined) return "—";
   return (Number(value) * 100).toFixed(digits) + "%";

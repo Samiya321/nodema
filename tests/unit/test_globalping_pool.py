@@ -156,9 +156,28 @@ def test_all_exhausted_accounts_stop_without_anonymous_fallback():
     assert not any(method == "POST" for _, method, _ in api.calls)
 
 
+def test_transient_limits_failure_is_retried_and_rejected_token_is_not():
+    api = Api({"one": 10, "bad": 10}, {("bad", "GET", "/limits"): 401})
+    blips = [502, 503]
+
+    def flaky(request, timeout):
+        token = request.get_header("Authorization")
+        if token == "Bearer one" and request.full_url.endswith("/limits") and blips:
+            raise urllib.error.HTTPError(request.full_url, blips.pop(), "error", {}, None)
+        return api.open(request, timeout)
+
+    waits = []
+    pool = ClientPool(
+        [globalping.Client(BASE, token, opener=flaky) for token in api.budgets],
+        sleep=waits.append,
+    )
+    assert pool.limits() == 10
+    assert waits == [2.0, 5.0]
+
+
 def test_unknown_budget_and_network_error_are_not_guessed_or_retried():
     unknown = globalping.Client(BASE, "unknown", opener=lambda *a, **k: Response({}))
-    pool = ClientPool([unknown])
+    pool = ClientPool([unknown], sleep=lambda _: None)
     with pytest.raises(globalping.ApiError, match="INVALID_RESPONSE"):
         pool.limits()
     api = Api({"one": 10, "two": 10}, {("one", "POST", "/measurements"): 503})

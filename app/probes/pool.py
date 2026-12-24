@@ -5,10 +5,14 @@ applies quotas to users, not tokens. Never fall back to anonymous requests. Unkn
 budgets are excluded rather than guessing and potentially spending credits.
 """
 
+import time
 from dataclasses import dataclass
 from threading import Lock
 
 from app.probes.globalping import ApiError, Client, RateLimited, integer
+
+REJECTED = ("HTTP_401", "HTTP_403")
+LIMITS_RETRY_DELAYS = (2.0, 5.0)
 
 
 @dataclass
@@ -21,12 +25,15 @@ class Account:
 class ClientPool:
     authenticated = True
 
-    def __init__(self, clients: list[Client], reserve: int = 5, max_tests: int = 5000):
+    def __init__(
+        self, clients: list[Client], reserve: int = 5, max_tests: int = 5000, sleep=time.sleep
+    ):
         if not clients or any(not client.authenticated for client in clients):
             raise ValueError("Authenticated clients required")
         self.accounts = [Account(client) for client in clients]
         self.reserve = reserve
         self.max_tests = max_tests
+        self.sleep = sleep
         self.spent = 0
         self.lock = Lock()
         self.cursor = 0
@@ -50,14 +57,24 @@ class ClientPool:
                 ),
             )
 
+    def _remaining(self, client: Client) -> int:
+        for delay in (*LIMITS_RETRY_DELAYS, None):
+            try:
+                remaining = client.limits()
+                if remaining is None:
+                    raise ApiError("INVALID_RESPONSE")
+                return remaining
+            except ApiError as error:
+                if delay is None or error.code in REJECTED:
+                    raise
+                self.sleep(delay)
+        raise AssertionError("unreachable")
+
     def limits(self) -> int:
         errors = []
         for account in self.accounts:
             try:
-                remaining = account.client.limits()
-                if remaining is None:
-                    raise ApiError("INVALID_RESPONSE")
-                account.remaining = remaining
+                account.remaining = self._remaining(account.client)
                 account.enabled = True
             except RateLimited:
                 account.enabled = False
@@ -113,7 +130,7 @@ class ClientPool:
                     self.rate_limited += 1
                 continue
             except ApiError as error:
-                if error.code not in ("HTTP_401", "HTTP_403"):
+                if error.code not in REJECTED:
                     raise
                 with self.lock:
                     account.enabled = False

@@ -12,6 +12,8 @@ import {
   formatMs,
   formatPercent,
   operatorOf,
+  percentToRatio,
+  ratioToPercent,
 } from "../lib/format";
 import { normalizeRoute, pageHref, readPageParam } from "../lib/router";
 import { computeAsnStats } from "../pages/nodes/NodeAsnView";
@@ -31,6 +33,16 @@ describe("format helpers", () => {
     expect(
       classificationLabel({ classification_basis: "SHARED_CREDENTIAL", node_group: "AIRPORT" }),
     ).toBe("共享推定");
+  });
+});
+
+describe("percent filters", () => {
+  it("converts between page percentages and API ratios without float noise", () => {
+    expect(String(percentToRatio("57"))).toBe("0.57");
+    expect(String(percentToRatio("99.9"))).toBe("0.999");
+    expect(ratioToPercent(0.29)).toBe("29");
+    expect(ratioToPercent(0.0055)).toBe("0.55");
+    for (let p = 0; p <= 100; p += 1) expect(ratioToPercent(percentToRatio(p))).toBe(String(p));
   });
 });
 

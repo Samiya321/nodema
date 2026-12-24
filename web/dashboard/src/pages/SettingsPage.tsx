@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { RotateCcw, Save, Sparkles } from "lucide-react";
 import { api, invalidateReads, useApiQuery } from "../api/client";
 import { ErrorState, SearchField, SkeletonBlock } from "../components/ui";
@@ -43,11 +43,6 @@ function ScheduleSection({ settings }: { settings: AppSettings }) {
   const [enabled, setEnabled] = useState(String(settings.daily_scan_enabled));
   const [scope, setScope] = useState(settings.daily_scan_scope);
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    setEnabled(String(settings.daily_scan_enabled));
-    setScope(settings.daily_scan_scope);
-  }, [settings]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -117,10 +112,6 @@ function NamingSection({ rules }: { rules: NamingRules }) {
   const [previewing, setPreviewing] = useState(false);
   const [saving, setSaving] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    setTemplate(rules.template);
-  }, [rules.template]);
 
   const insertToken = (token: string) => {
     const el = inputRef.current;
@@ -475,10 +466,6 @@ function GradingSection({
   const [policy, setPolicy] = useState<GradingPolicyData>(() => structuredClone(data.policy));
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    setPolicy(structuredClone(data.policy));
-  }, [data]);
-
   const updateBand = (
     region: "CN" | "OVERSEAS",
     band: "S" | "A" | "B",
@@ -792,14 +779,18 @@ export function SettingsPage() {
       ) : (
         <>
           {activeTab === "schedule" && settingsQ.data && (
-            <ScheduleSection settings={settingsQ.data} />
+            <ScheduleSection key={JSON.stringify(settingsQ.data)} settings={settingsQ.data} />
           )}
-          {activeTab === "naming" && rulesQ.data && <NamingSection rules={rulesQ.data} />}
+          {activeTab === "naming" && rulesQ.data && <NamingSection key={rulesQ.data.template} rules={rulesQ.data} />}
           {activeTab === "asn" && labelsQ.data && (
             <AsnLabelsSection data={labelsQ.data} onUpdated={labelsQ.refetch} />
           )}
           {activeTab === "grading" && policyQ.data && (
-            <GradingSection data={policyQ.data} onSaved={policyQ.refetch} />
+            <GradingSection
+              key={JSON.stringify(policyQ.data.policy)}
+              data={policyQ.data}
+              onSaved={policyQ.refetch}
+            />
           )}
         </>
       )}

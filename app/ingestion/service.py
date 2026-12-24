@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import ARRAY, insert
 from sqlalchemy.orm import defer
 
 from app.database.models import Node, NodeSource, Source, short_id_sequence
@@ -332,6 +332,7 @@ class AssetService:
                 source.user_agent = self._user_agent(user_agent)
             if name is not None:
                 source.name = self._label(name)
+            resumed = enabled is True and not source.enabled
             if enabled is not None:
                 if not isinstance(enabled, bool):
                     raise AssetError("INVALID_BOOLEAN")
@@ -359,7 +360,7 @@ class AssetService:
                 source.last_sync_status = "NEVER"
                 source.last_error_code = None
                 source.last_parse_summary = {}
-            if payload is not None or format_hint is not None or enabled is True:
+            if payload is not None or format_hint is not None or resumed:
                 source.sync_requested_at = utcnow()
             source.revision += 1
             source.updated_at = utcnow()
@@ -772,7 +773,10 @@ class AssetService:
         if report.complete:
             session.execute(
                 sa.update(NodeSource)
-                .where(NodeSource.source_id == source.id, NodeSource.node_id.not_in(observed))
+                .where(
+                    NodeSource.source_id == source.id,
+                    NodeSource.node_id != sa.all_(sa.cast(observed, ARRAY(sa.Uuid))),
+                )
                 .values(is_present=False)
             )
             source.applied_hash, source.parser_version = digest, PARSER_VERSION

@@ -92,7 +92,7 @@ async function pipeline(rows: Rows, toolbar = false) {
     `SELECT
       (SELECT count(*)::int FROM sources WHERE deleted_at IS NULL AND enabled
         AND (sync_requested_at IS NOT NULL OR last_sync_status='NEVER')) AS pending_sources,
-      (SELECT count(*)::int FROM sources WHERE deleted_at IS NULL AND last_sync_status='FAILED') AS failed_sources,
+      (SELECT count(*)::int FROM sources WHERE deleted_at IS NULL AND enabled AND last_sync_status='FAILED') AS failed_sources,
       -- Worked before and failed on the latest sync: the ones worth attention. Links that
       -- never worked (dead upstreams) are counted separately and shown quietly.
       (SELECT count(*)::int FROM sources WHERE deleted_at IS NULL AND enabled AND last_sync_status='FAILED'

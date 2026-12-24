@@ -488,7 +488,7 @@ export function OverviewPage({
           label="待检查来源"
           value={issues?.broken}
           badgeText={
-            issues && issues.broken === 0 ? "全部正常" : null
+            issues && issues.broken === 0 && issues.never_worked === 0 ? "全部正常" : null
           }
           sub={
             issues

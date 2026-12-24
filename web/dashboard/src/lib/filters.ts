@@ -1,5 +1,5 @@
 import type { ExportFilterSpec, NodeListItem, QualityBucket } from "../types/api";
-import { countryName, operatorOf, zhCollator } from "./format";
+import { countryName, operatorOf, percentToRatio, zhCollator } from "./format";
 import { BUCKETS, BUCKET_TEXT, GRADE_TEXT, bucketOfNode, vantageName } from "./grades";
 
 export const PROTOCOLS = ["shadowsocks", "trojan", "anytls", "hysteria2", "vmess", "vless"] as const;
@@ -382,7 +382,7 @@ export function seedExportFiltersFromParams(params: URLSearchParams): ExportFilt
   for (const key of EXPORT_FILTER_KEYS) {
     const val = params.get(key);
     if (!val) continue;
-    if (PERCENT_KEYS.has(key)) result[key] = Number(val) / 100;
+    if (PERCENT_KEYS.has(key)) result[key] = percentToRatio(val);
     else if (BOOL_KEYS.has(key)) result[key] = val === "true";
     else result[key] = val;
   }
