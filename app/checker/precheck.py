@@ -50,10 +50,13 @@ class EndpointCache:
                     self._increment(hit_counter)
                 result = copy.deepcopy(cached[1])
                 result["cached"] = True
+                result["cache_age_ms"] = max(0, round((self.clock() - cached[2]) * 1000))
                 return result
             result, ttl = action()
             result["cached"] = False
-            self._values[key] = (self.clock() + max(0, ttl), copy.deepcopy(result))
+            result["cache_age_ms"] = 0
+            stored_at = self.clock()
+            self._values[key] = (stored_at + max(0, ttl), copy.deepcopy(result), stored_at)
             return result
 
     def verdict(self, key, probe, ttl):

@@ -216,9 +216,18 @@ export async function handleExports(
       );
     }
   }
-  if (path === "/api/exports/preview" && method === "POST") {
+  if (["/api/exports/preview", "/api/exports/preview/members"].includes(path) && method === "POST") {
     const input = await ctx.body(request);
     const filters = await validate(input.format, input.filters ?? {});
+    if (path.endsWith("/members")) {
+      const { offset, limit } = lineagePage(url.searchParams);
+      const profile = url.searchParams.get("profile");
+      const [result] = await rows(
+        "SELECT nodema_export_preview_page($1::jsonb,now(),$2,$3,$4,$5,$6) AS page",
+        [JSON.stringify(filters), ctx.freshness, ctx.defaultTemplate, offset, limit, profile === null ? null : idValue(profile)],
+      );
+      return json(result.page);
+    }
     const [result] = await rows(
       "SELECT nodema_export_preview_count($1::jsonb,now(),$2,$3) AS count",
       [JSON.stringify(filters), ctx.freshness, ctx.defaultTemplate],

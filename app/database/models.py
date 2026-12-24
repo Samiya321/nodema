@@ -340,6 +340,8 @@ class NodeCurrentStatus(Base):
     last_exit_country: Mapped[str | None] = mapped_column(sa.Text)
     last_exit_asn: Mapped[int | None] = mapped_column(sa.BigInteger)
     last_http_duration_ms: Mapped[int | None]
+    success_http_ms: Mapped[int | None]
+    success_http_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     entry_country: Mapped[str | None] = mapped_column(sa.Text)
     entry_asn: Mapped[int | None] = mapped_column(sa.BigInteger)
     probe_key: Mapped[str] = mapped_column(sa.Text, server_default="legacy")
@@ -804,6 +806,16 @@ class EntryProbeResult(Base):
             postgresql_where=sa.text("purpose = 'REACH'"),
         ),
         sa.Index("idx_entry_probe_time", "measured_at"),
+        sa.Index(
+            "idx_probe_reference_page",
+            "prefix",
+            sa.text("measured_at DESC"),
+            sa.text("id DESC"),
+            postgresql_where=sa.text("purpose = 'QUALITY'"),
+        ),
+        sa.Index(
+            "idx_probe_endpoint_page", "target", sa.text("measured_at DESC"), sa.text("id DESC")
+        ),
     )
     id: Mapped[int] = mapped_column(sa.BigInteger, sa.Identity(), primary_key=True)
     target: Mapped[str] = mapped_column(sa.Text)
@@ -903,6 +915,7 @@ class NodeGrade(Base):
     server_best_grade: Mapped[str | None] = mapped_column(sa.Text)
     last_measured_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     reasons: Mapped[list] = mapped_column(JSONB, server_default=sa.text("'[]'::jsonb"))
+    evidence: Mapped[dict | None] = mapped_column(JSONB)
     computed_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now()
     )

@@ -45,7 +45,7 @@ const sourceColumns =
   "id,name,type,format_hint,enabled,sync_interval_seconds,content_hash,applied_hash,parser_version,last_checked_at,sync_requested_at,last_synced_at,last_sync_status,last_error_code,last_parse_summary,revision,deleted_at," +
   "kind,detected_kind,parent_source_id,origin_label,user_agent,provider_id,traffic_upload,traffic_download,traffic_total,expires_at,userinfo_at,profile_title,profile_url,last_success_at,created_at," +
   "substring(convert_from(url_data,'UTF8') from '^[A-Za-z]+://([^/:?#]+)') AS url_host";
-const SCHEMA_REVISION = "0029_maintenance_performance";
+const SCHEMA_REVISION = "0030_grading_evidence";
 // Imports and edits never start Actions; the dashboard asks the user to sync/test.
 const MANUAL_PIPELINE = { dispatched: false, reason: "MANUAL_SYNC" };
 function sourceKind(value: unknown): string {
@@ -526,7 +526,7 @@ export async function handle(
       return json(await probeStatus(rows, url.searchParams.get("vantage"), number(env.FRESHNESS_HOURS, 36)));
     const accessMatch = /^\/api\/nodes\/([^/]+)\/access$/.exec(path);
     if (accessMatch && method === "GET")
-      return json(await nodeAccess(rows, uuid(accessMatch[1])));
+      return json(await nodeAccess(rows, uuid(accessMatch[1]), url.searchParams));
     if (path === "/api/quality-policy" && method === "GET")
       return json(await qualityPolicy(rows));
     if (path === "/api/quality-policy" && method === "PUT")
@@ -648,7 +648,8 @@ export async function handle(
         ).items[0];
         if (!node) throw new SafeError("NODE_NOT_FOUND", 404);
         const detail = (await rows(
-          `SELECT nodema_node_lineage($1) AS lineage,nodema_node_observations($1) AS observations,
+          `SELECT nodema_node_lineage($1) AS lineage,
+            nodema_node_observations($1) || nodema_observation_evidence($1) AS observations,
             (SELECT to_jsonb(c)-'node_id'-'provider_id'-'credential_shared'
              FROM nodema_node_classification c WHERE c.node_id=$1) AS classification`,
           [id],

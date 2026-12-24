@@ -351,7 +351,7 @@ print(json.dumps(s.sync_source(UUID('${sourceId}')),default=str))`),
         assert.equal(outdated.checks.schema, false);
       } finally {
         await db.query(
-          "UPDATE alembic_version SET version_num='0029_maintenance_performance'",
+          "UPDATE alembic_version SET version_num='0030_grading_evidence'",
         );
         await db.end();
       }
@@ -1769,6 +1769,20 @@ print(json.dumps(refresh.refresh(session_factory(make_engine(os.environ['DATABAS
   assert.equal((await request("/api/nodes?vantage=US")).status, 400);
   const access = await (await request(`/api/nodes/${hk.items[0].id}/access`)).json();
   assert.equal(access.prefix, "198.51.100");
+  assert.ok(access.grades["CN-CT"].evidence.policy_version);
+  const accessPage = await (await request(`/api/nodes/${detail.id}/access?limit=1`)).json();
+  const nextCursor = new URLSearchParams({limit:"1",before_id:accessPage.next_cursor.id,before_at:accessPage.next_cursor.at});
+  const next = await (await request(`/api/nodes/${detail.id}/access?${nextCursor}`)).json();
+  assert.notEqual(accessPage.measurements[0].id,next.measurements[0].id);
+  assert.equal((await request(`/api/nodes/${detail.id}/access?before_id=1`)).status,400);
+  for (const vantage of ["CN","CN-CT","CN-CU","CN-CM","HK","SG","GB"]) {
+    const query = new URLSearchParams({view:"dashboard",source_id:source.id,vantage,one_per_endpoint:"true",status:"UP",sort:"quality_grade:asc"});
+    const page = await (await request(`/api/nodes?${query}`)).json();
+    const preview = await (await request("/api/exports/preview/members", {method:"POST",
+      data:{format:"json",filters:{source_id:source.id,vantage,one_per_endpoint:true,sort:"quality_grade:asc"}}})).json();
+    assert.equal(preview.count,1);
+    assert.equal(preview.items[0].id,page.items[0][page.fields.indexOf("id")]);
+  }
   assert.deepEqual(Object.keys(access.grades).sort(), ["CN", "CN-CM", "CN-CT", "CN-CU", "GB", "HK", "SG"]);
   assert.equal((await request(`/api/nodes/${crypto.randomUUID()}/access`)).status, 404);
   const status = await (await request("/api/probe-status?vantage=HK")).json();

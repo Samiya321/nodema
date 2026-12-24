@@ -1,12 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, invalidateSession } from "./api/client";
 import { AppShell } from "./components/AppShell";
-import { ErrorState } from "./components/ui";
+import { ErrorState, SkeletonBlock } from "./components/ui";
 import { errorText } from "./lib/errors";
 import { PAGE_TITLES, useRouter } from "./lib/router";
 import { ExportsPage } from "./pages/ExportsPage";
 import { LoginPage } from "./pages/LoginPage";
-import { NodeDetailPage } from "./pages/NodeDetailPage";
 import { NodesPage } from "./pages/NodesPage";
 import { OperationsPage } from "./pages/OperationsPage";
 import { OverviewPage } from "./pages/OverviewPage";
@@ -17,6 +16,9 @@ import { invalidateNodeCaches } from "./state/nodeListStore";
 import type { SessionInfo } from "./types/api";
 
 const EXPIRED_MSG = "登录已失效，请重新输入密钥。";
+const NodeDetailPage = lazy(() => import("./pages/NodeDetailPage").then(({ NodeDetailPage }) => ({
+  default: NodeDetailPage,
+})));
 
 class PageErrorBoundary extends React.Component<
   { resetKey: string; children: React.ReactNode },
@@ -179,7 +181,9 @@ export function App() {
         return <OverviewPage params={route.params} go={go} />;
       case "nodes":
         return route.params.has("node") ? (
-          <NodeDetailPage params={route.params} />
+          <Suspense fallback={<SkeletonBlock lines={5} />}>
+            <NodeDetailPage key={route.params.get("node")} params={route.params} />
+          </Suspense>
         ) : (
           <NodesPage params={route.params} href={route.href} go={go} />
         );

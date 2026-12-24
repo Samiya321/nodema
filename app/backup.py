@@ -83,8 +83,7 @@ def command(tool, docker_client):
     return result + ["postgres:17-alpine", tool]
 
 
-def copy_referenced_results(connection):
-    schema = connection.scalar(sa.text("SELECT quote_ident(current_schema())"))
+def copy_referenced_results(connection, schema):
     block = io.BytesIO()
     block.write(f"COPY {schema}.test_results FROM stdin;\n".encode())
     with connection.connection.cursor() as cursor:
@@ -103,7 +102,8 @@ def dump_database(database_url, docker_client):
             connection.execute(sa.text("SET TRANSACTION READ ONLY"))
             connection.execute(sa.text("SET LOCAL idle_in_transaction_session_timeout = 0"))
             snapshot = connection.scalar(sa.text("SELECT pg_export_snapshot()"))
-            results = copy_referenced_results(connection)
+            schema = connection.scalar(sa.text("SELECT quote_ident(current_schema())"))
+            results = copy_referenced_results(connection, schema)
             dump = subprocess.run(
                 command("pg_dump", docker_client)
                 + [
@@ -112,7 +112,7 @@ def dump_database(database_url, docker_client):
                     "--no-acl",
                     "--lock-wait-timeout=10000",
                     f"--snapshot={snapshot}",
-                    "--exclude-table-data=*.test_results",
+                    f"--exclude-table-data={schema}.test_results",
                 ],
                 env=pg_environment(database_url),
                 stdout=subprocess.PIPE,

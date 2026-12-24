@@ -126,7 +126,7 @@ def test_grades_are_computed_filtered_sorted_and_explained(
             {"f": '{"vantage":"CN"}'},
         )
         fields = compact["fields"]
-        assert fields[-18:] == [
+        assert fields[-25:] == [
             "quality_grade",
             "quality_score",
             "peak_rtt_ms",
@@ -145,6 +145,13 @@ def test_grades_are_computed_filtered_sorted_and_explained(
             "limiting_vantage",
             "endpoint_verified",
             "classification_basis",
+            "failed_vantages",
+            "stability_band",
+            "current_http_ms",
+            "attempt_ms",
+            "success_http_ms",
+            "success_http_at",
+            "retained_http_ms",
         ]
         assert compact["items"][0][fields.index("quality_grade")] == "S"
         access = session.scalar(sa.text("SELECT nodema_node_access(:id)"), {"id": node["id"]})
@@ -205,8 +212,205 @@ def test_grades_are_computed_filtered_sorted_and_explained(
     changed = refresh.refresh(service.sessions, monitor_settings)  # every probe fails now
     assert changed["grades"] == {"D": 2}
     assert catalog.page({"unreachable": True, "vantage": "CN-CM"})["total"] == 2
+    combined = catalog.page({"vantage": "CN"})["items"][0]
+    assert set(combined["failed_vantages"]) == set(planner.CARRIERS)
+    with service.sessions() as session:
+        detail = session.scalar(sa.text("SELECT nodema_node_access(:id)"), {"id": combined["id"]})
+        proof = detail["grades"]["CN-CT"]["evidence"]
+        assert proof["failure_sources"] == proof["failure_hours"] == proof["failure_count"] == 2
+        assert proof["policy_version"] == 1 and proof["probe_key"]
+        assert datetime.fromisoformat(proof["window_end"]) - datetime.fromisoformat(
+            proof["window_start"]
+        ) == timedelta(days=7)
+        assert set(proof["witness_ids"]) <= {row["id"] for row in detail["witnesses"]}
+        assert detail["grades"]["CN-CT"]["samples"] == 0
     exports.build_pending()
-    assert exports.get(profile["id"])["node_count"] == 0  # rebuilt after the change
+    assert exports.get(profile["id"])["node_count"] == 0
+
+
+def test_refresh_uses_runner_observation_clock_for_inclusive_cutoff(
+    service, monitor_settings, fixture_bytes, monkeypatch
+):
+    seed(service, monitor_settings, fixture_bytes)
+    with service.sessions.begin() as session:
+        cutoff = session.scalar(sa.select(sa.func.clock_timestamp())) + timedelta(minutes=2)
+        node_ids = session.scalars(sa.text("SELECT id FROM nodes ORDER BY id")).all()
+        for offset, node_id in enumerate(node_ids):
+            checked_at = cutoff + timedelta(microseconds=offset)
+            session.execute(
+                sa.text("""WITH changed AS (
+                    UPDATE node_current_status SET last_checked_at=:at WHERE node_id=:node
+                    RETURNING last_result_id
+                ) UPDATE test_results SET checked_at=:at
+                  WHERE id IN (SELECT last_result_id FROM changed)"""),
+                {"at": checked_at, "node": node_id},
+            )
+
+    class RunnerClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cutoff.astimezone(tz)
+
+    monkeypatch.setattr(refresh, "datetime", RunnerClock)
+    assert refresh.refresh(service.sessions, monitor_settings)["nodes"] == 1
+    with service.sessions() as session:
+        grades = session.scalars(sa.select(NodeGrade)).all()
+        assert {grade.node_id for grade in grades} == {node_ids[0]}
+        assert {grade.evidence["window_end"] for grade in grades} == {cutoff.isoformat()}
+
+
+def test_measurement_cursor_survives_ties_and_ambiguous_dns_has_no_target(
+    service, monitor_settings, fixture_bytes
+):
+    _, catalog, _ = seed(service, monitor_settings, fixture_bytes)
+    node = catalog.nodes()["items"][0]
+    measure(service, target(service), rtt=25)
+    with service.sessions.begin() as session:
+        session.execute(
+            sa.text("UPDATE entry_probe_results SET measured_at=now(),measurement_id='shared'")
+        )
+        query = sa.text("SELECT nodema_access_evidence(:id,'endpoint',:at,:row,2)")
+        args = {"id": node["id"], "at": None, "row": None}
+        seen = []
+        while True:
+            page = session.scalar(query, args)
+            seen.extend(r["id"] for r in page["measurements"])
+            if not page["next_cursor"]:
+                break
+            args.update(at=page["next_cursor"]["at"], row=page["next_cursor"]["id"])
+        assert len(set(seen)) == len(seen) == 6
+        assert list(map(int, seen)) == sorted(map(int, seen), reverse=True)
+        session.execute(
+            sa.text("""UPDATE test_results SET entry_ips='["198.51.100.1","2001:db8::5"]'
+          WHERE id=(SELECT last_result_id FROM node_current_status WHERE node_id=:id)"""),
+            {"id": node["id"]},
+        )
+        access = session.scalar(sa.text("SELECT nodema_node_access(:id)"), {"id": node["id"]})
+        assert len(access["entry_candidates"]) == 2
+        assert access["target"] is None and access["prefix"] is None
+        assert access["measurements"] == [] and access["traces"] == {}
+
+
+def test_opt_in_preview_agrees_with_built_members_and_preserves_legacy_order(
+    service, monitor_settings, fixture_bytes
+):
+    from app.export_render import render_snapshot
+
+    _, catalog, _ = seed(service, monitor_settings, fixture_bytes, days=5)
+    with service.sessions.begin() as session:
+        session.execute(
+            sa.text("""UPDATE test_results r SET udp_status='SUCCESS',echo_source='echo.example',
+          checked_at=(s.scan_date+time '00:01') AT TIME ZONE 'Asia/Shanghai'
+          FROM scan_runs s WHERE s.id=r.scan_run_id""")
+        )
+    exports = ExportService(service, monitor_settings)
+    base = {"sort": "quality_grade:asc,short_id:desc", "limit": 2}
+    regular = exports.create("json", base, build=True)
+    for view in (*planner.CARRIERS, "CN", "HK", "SG", "GB"):
+        filters = {**base, "vantage": view, "fixed_exit_udp": True, "one_per_endpoint": True}
+        result = exports.preview_members("json", filters, limit=1, profile=regular["id"])
+        built = render_snapshot(service, monitor_settings, "json", filters, datetime.now(UTC))
+        assert result["count"] == 1
+        assert [r["id"] for r in result["items"]] == built["members"]
+        assert result["comparison"] == {"version": 1, "added": 0, "removed": 1}
+        assert exports.preview("json", filters)["count"] == 1
+        assert (
+            str(
+                catalog.page(
+                    {
+                        "status": "UP",
+                        "fixed_exit_udp": True,
+                        "one_per_endpoint": True,
+                        "vantage": view,
+                    },
+                    sort=base["sort"],
+                )["items"][0]["id"]
+            )
+            == built["members"][0]
+        )
+        assert exports.preview_members("json", filters, offset=1)["items"] == []
+    assert exports.preview("json", base) == {"count": 2}
+    with service.sessions.begin() as session:
+        session.execute(
+            sa.text("""UPDATE test_results SET echo_source='fallback',exit_ip=NULL
+          WHERE id IN (SELECT last_result_id FROM node_current_status)""")
+        )
+    assert exports.preview_members("json", {**base, "fixed_exit_udp": True})["count"] == 0
+
+
+def test_only_current_http_can_match_a_current_duration_filter(
+    service, monitor_settings, fixture_bytes
+):
+    _, catalog, _ = seed(service, monitor_settings, fixture_bytes, days=1)
+    node = catalog.nodes()["items"][0]
+    with service.sessions.begin() as session:
+        session.execute(
+            sa.text("""UPDATE test_results SET http_duration_ms=NULL,check_duration_ms=1800
+          WHERE id=(SELECT last_result_id FROM node_current_status WHERE node_id=:id)"""),
+            {"id": node["id"]},
+        )
+    detail = catalog.node(node["id"])
+    assert detail["current_http_ms"] is None and detail["retained_http_ms"] is not None
+    assert detail["attempt_ms"] == 1800
+    assert catalog.page({"max_current_http_ms": 100})["total"] == 1
+    assert catalog.page({"max_http_ms": 100})["total"] == 2
+    assert catalog.page({}, sort="current_http_ms:asc")["items"][-1]["id"] == node["id"]
+
+
+def test_existing_catalog_order_and_members_survive_evidence_migration(
+    service, db_engine, migration_config, monitor_settings, fixture_bytes
+):
+    from alembic import command
+
+    seed(service, monitor_settings, fixture_bytes)
+    refresh.refresh(service.sessions, monitor_settings)
+    exports = ExportService(service, monitor_settings)
+    profile = exports.create("json", {"sort": "quality_grade:asc", "limit": 1}, build=True)
+    with db_engine.begin() as connection:
+        migration_config.attributes["connection"] = connection
+        command.downgrade(migration_config, "0029_maintenance_performance")
+
+        def project():
+            pages = {}
+            for vantage in ("CN", *planner.CARRIERS, "HK", "SG", "GB"):
+                page = connection.scalar(
+                    sa.text("""SELECT nodema_node_page(
+                    jsonb_build_object('vantage',CAST(:v AS text),'status','AVAILABLE'),
+                    'quality_grade:asc',0,50,36,'{SHORT_ID}','dashboard')"""),
+                    {"v": vantage},
+                )
+                pages[vantage] = (
+                    page["facets"],
+                    page["total"],
+                    [dict(zip(page["fields"], values, strict=True)) for values in page["items"]],
+                )
+            return pages
+
+        previous = project()
+        members = list(
+            connection.scalars(
+                sa.text("SELECT node_id FROM export_members WHERE export_id=:id ORDER BY node_id"),
+                {"id": profile["id"]},
+            )
+        )
+        assert len(members) == 1
+        command.upgrade(migration_config, "head")
+        for vantage, (facets, total, rows) in project().items():
+            old_facets, old_total, old_rows = previous[vantage]
+            assert (total, facets) == (old_total, old_facets)
+            for new, old in zip(rows, old_rows, strict=True):
+                assert {key: new[key] for key in old} == old
+        assert (
+            list(
+                connection.scalars(
+                    sa.text(
+                        "SELECT node_id FROM export_members WHERE export_id=:id ORDER BY node_id"
+                    ),
+                    {"id": profile["id"]},
+                )
+            )
+            == members
+        )
 
 
 def test_grading_policy_versions_and_validation(service):

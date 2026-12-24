@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.checker.batch import ListenerPool  # noqa: E402
 from app.checker.health import HealthChecker  # noqa: E402
 from app.checker.runtime import Mihomo, free_port  # noqa: E402
+from app.checker.udp import TARGETS as UDP_TARGETS  # noqa: E402
 from app.config import Settings  # noqa: E402
 from app.domain import AssetError  # noqa: E402
 from app.parsers import parse_document  # noqa: E402
@@ -417,7 +418,8 @@ def main(binary):
                 fingerprint_key_b64=base64.b64encode(b"H" * 32).decode(),
             )
             checker = HealthChecker(settings, runtime=Mihomo(binary), echo=LocalEcho(), geoip=Geo())
-            checker.udp_targets = (("loopback-stun", "127.0.0.1", stun_port, "stun"),)
+            local_stun = ("loopback-stun", "127.0.0.1", stun_port, "stun")
+            checker.udp_targets = (local_stun,) * len(UDP_TARGETS)
             checker.preflight()
             for identity in identities:
                 result = checker.check(identity, "synthetic")

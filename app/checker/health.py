@@ -370,7 +370,7 @@ class HealthChecker:
         resolution = self.cache.resolve(identity["server_host"], self.probe_key)
         result.dns_status, result.dns_duration_ms = resolution["status"], resolution["duration_ms"]
         result.precheck_metadata["dns"] = {
-            k: resolution.get(k) for k in ("cached", "checked_at", "ttl", "literal")
+            k: resolution.get(k) for k in ("cached", "checked_at", "ttl", "literal", "cache_age_ms")
         }
         if resolution["status"] != "SUCCESS":
             result.error_code = resolution["error_code"]
@@ -435,6 +435,7 @@ class HealthChecker:
                     self.metrics["preflight_skips"] += 1
                     return result, None
                 result.precheck_metadata["sampled_full"] = True
+                result.precheck_metadata["sample_reason"] = "CONFIRMED_TCP_FAILURE"
                 self.metrics["full_samples"] += 1
         next_check = self.context.get("next_full_check_at")
         if (
@@ -452,6 +453,7 @@ class HealthChecker:
                 return result, None
             if not result.precheck_metadata.get("sampled_full"):
                 result.precheck_metadata["sampled_full"] = True
+                result.precheck_metadata["sample_reason"] = "FAILURE_COOLDOWN"
                 self.metrics["full_samples"] += 1
         self.metrics["full_checks"] += 1
         hosts = {identity["server_host"]: ips} if not resolution["literal"] else {}

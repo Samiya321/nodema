@@ -31,7 +31,8 @@ export const EXPORT_SORTS: ReadonlyArray<[string, string]> = [
   ["avail_7d:desc", "7 天可用率从高到低"],
   ["short_id:asc", "编号"],
   ["name:asc", "名称"],
-  ["http_duration_ms:asc", "美国 Runner 代理延迟"],
+  ["current_http_ms:asc", "本次代理 HTTP 耗时"],
+  ["http_duration_ms:asc", "历史留存 HTTP 耗时"],
   ["lifetime_availability:desc", "累计可用率从高到低"],
   ["available_days:desc", "可用天数从多到少"],
   ["last_checked_at:desc", "最近检测"],
@@ -57,6 +58,8 @@ export const BOOL_KEYS = new Set([
   "best_per_server",
   "endpoint_verified",
   "stable_exit",
+  "fixed_exit_udp",
+  "one_per_endpoint",
   "udp",
 ]);
 
@@ -68,6 +71,10 @@ export interface FilterSpec {
 }
 
 export const ADVANCED_FILTERS: readonly FilterSpec[] = [
+  { key: "fixed_exit_udp", label: "固定出口和 UDP", kind: "select",
+    options: [["", "不限"], ["true", "本次正常且非备用，七天中出口固定及 UDP 通过各至少五天"]] },
+  { key: "one_per_endpoint", label: "入口去重", kind: "select",
+    options: [["", "全部配置"], ["true", "每个唯一地址、端口及传输类型取首项"]] },
   {
     key: "min_quality_grade",
     label: "等级至少（当前视角）",
@@ -153,7 +160,7 @@ export const ADVANCED_FILTERS: readonly FilterSpec[] = [
   },
   {
     key: "udp",
-    label: "UDP 可用（Wi-Fi Calling）",
+    label: "UDP 转发实测",
     kind: "select",
     options: [
       ["", "全部"],
@@ -185,7 +192,8 @@ export const ADVANCED_FILTERS: readonly FilterSpec[] = [
     ],
   },
   { key: "tags", label: "标签（逗号分隔）", kind: "text" },
-  { key: "max_http_ms", label: "美国 Runner 代理延迟至多（ms）", kind: "number" },
+  { key: "max_current_http_ms", label: "本次 HTTP 耗时至多（ms）", kind: "number" },
+  { key: "max_http_ms", label: "历史留存 HTTP 耗时至多（ms）", kind: "number" },
   { key: "min_lifetime_availability", label: "累计可用率至少（%）", kind: "number" },
   { key: "min_available_days", label: "累计可用至少（天）", kind: "number" },
   { key: "min_age_days", label: "已收录至少（天）", kind: "number" },
@@ -221,7 +229,8 @@ export const FILTER_SPEC_MAP = new Map<string, FilterSpec>(
 export const FOLDED_FILTER_GROUPS: ReadonlyArray<[string, readonly string[]]> = [
   ["接入质量", ["endpoint_verified", "max_peak_rtt_ms", "max_peak_loss", "min_avail_7d", "route_asn", "cross_border"]],
   ["落地", ["asn_label", "exit_asn", "exit_ip", "stable_exit", "exit_ip_type", "exit_ip_proxy"]],
-  ["入口", ["entry_country", "entry_asn", "server_host", "transport", "security"]],
+  ["入口", ["entry_country", "entry_asn", "server_host", "transport", "security", "one_per_endpoint"]],
+  ["用途与日检", ["fixed_exit_udp", "max_current_http_ms"]],
   ["历史与标签", ["max_http_ms", "min_lifetime_availability", "min_available_days", "min_age_days", "tags", "eligible", "enabled"]],
 ];
 
@@ -277,7 +286,7 @@ export function legacyBucketsFromParams(params: URLSearchParams): QualityBucket[
 }
 
 // ---- Node sorting (shared between List SQL mapping & Country client-side sort) ----
-export type NodeSortKey = "name" | "grade" | "rtt" | "udp" | "avail" | "route" | "operator" | "checked";
+export type NodeSortKey = "name" | "grade" | "rtt" | "http" | "udp" | "avail" | "route" | "operator" | "checked";
 export type SortDir = "asc" | "desc";
 
 export const NODE_SQL_SORT: Record<NodeSortKey, readonly string[]> = {
@@ -289,6 +298,7 @@ export const NODE_SQL_SORT: Record<NodeSortKey, readonly string[]> = {
   route: ["entry_country", "exit_country"],
   operator: ["operator_label"],
   checked: ["last_checked_at"],
+  http: ["current_http_ms"],
 };
 
 const rankOf = (n: NodeListItem) => BUCKETS.indexOf(bucketOfNode(n));
@@ -316,6 +326,7 @@ export const NODE_COLUMNS: Record<
     defaultDir: "asc",
   },
   rtt: { label: "入口 RTT", compare: numCmp((n) => n.peak_rtt_ms), defaultDir: "asc" },
+  http: { label: "本次 HTTP", compare: numCmp((n) => n.current_http_ms), defaultDir: "asc" },
   udp: {
     label: "UDP",
     compare: (a, b) => udpRank(a) - udpRank(b) || (a.udp_ms ?? 1e9) - (b.udp_ms ?? 1e9),
@@ -341,7 +352,9 @@ export function sortNodeItems(items: NodeListItem[], key: NodeSortKey, dir: Sort
   const sign = dir === "desc" ? -1 : 1;
   return [...items].sort((a, b) => {
     const value = compare(a, b);
-    const missing = key === "rtt" ? Number(a.peak_rtt_ms == null) - Number(b.peak_rtt_ms == null) : 0;
+    const measured = key === "rtt" ? "peak_rtt_ms" : key === "http" ? "current_http_ms" : null;
+    const missing = measured ? Number(a[measured] == null) - Number(b[measured] == null) : 0;
+    if (key === "http") return missing || sign * value || a.id.localeCompare(b.id);
     return missing || sign * value || zhCollator.compare(a.name, b.name);
   });
 }
@@ -401,6 +414,8 @@ export function exportSummaryParts(spec: ExportFilterSpec = {}): string[] {
   if (spec.exit_country) parts.push(spec.exit_country);
   if (spec.protocol) parts.push(spec.protocol);
   if (spec.best_per_server) parts.push("每服务器 1 个");
+  if (spec.one_per_endpoint) parts.push("每入口 1 个");
+  if (spec.fixed_exit_udp) parts.push("固定出口和 UDP");
   if (spec.udp === true) parts.push("UDP 有回包");
   if (spec.exit_ip_type === "RESIDENTIAL") parts.push("家宽 IP");
   if (spec.endpoint_verified === true) parts.push("端点实测已确认");

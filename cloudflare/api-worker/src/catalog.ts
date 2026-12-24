@@ -42,6 +42,7 @@ export const filterKeys = new Set([
   "min_success_rate",
   "max_timeout_rate",
   "max_http_ms",
+  "max_current_http_ms",
   "max_http_p95_ms",
   "min_samples",
   "min_age_days",
@@ -63,6 +64,8 @@ export const filterKeys = new Set([
   "unreachable",
   "endpoint_verified",
   "stable_exit",
+  "fixed_exit_udp",
+  "one_per_endpoint",
   "best_per_server",
   "udp",
 ]);
@@ -74,6 +77,8 @@ const booleanKeys = [
   "unreachable",
   "endpoint_verified",
   "stable_exit",
+  "fixed_exit_udp",
+  "one_per_endpoint",
   "best_per_server",
   "udp",
 ];

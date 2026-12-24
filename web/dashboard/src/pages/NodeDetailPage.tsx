@@ -2,7 +2,6 @@ import React, { useState } from "react";
 import {
   ArrowLeft,
   ChevronDown,
-  ExternalLink,
   Play,
   Power,
   QrCode,
@@ -32,7 +31,8 @@ import {
   formatMs,
   formatPercent,
 } from "../lib/format";
-import { ACCESS_EVIDENCE_LABEL, BAND_LABEL, VANTAGES, vantageName } from "../lib/grades";
+import { ACCESS_EVIDENCE_LABEL, BAND_LABEL, VANTAGES, gradeEvidenceText, vantageName } from "../lib/grades";
+import { AccessMeasurements } from "./nodes/AccessMeasurements";
 import { exportHref, nodeHref, pageHref } from "../lib/router";
 import { useApp } from "../state/AppContext";
 import {
@@ -68,42 +68,25 @@ function lossText(v?: number | null): string {
 }
 
 function UdpSummary({ node }: { node: NodeDetail }) {
-  if (!node.udp_state || node.udp_state === "NOT_RUN") {
-    return (
-      <span>
-        {node.udp_success_at ? `最近一次通过：${formatAgo(node.udp_success_at)}` : "还没有测过"}
-      </span>
-    );
-  }
-  if (node.udp_state === "NOT_SUPPORTED") return <span>节点配置声明只走 TCP</span>;
-  if (node.udp_state === "FAILED") {
-    return (
-      <span>
-        {node.udp_success_at
-          ? `这次不通（重试多次）；上次通过 ${formatAgo(node.udp_success_at)}`
-          : "不通（重试多次仍收不到回包）"}
-      </span>
-    );
-  }
-  const other = node.udp_exit_ip && node.exit_ip && node.udp_exit_ip !== node.exit_ip;
-  const sample = node.published_observation?.precheck_metadata?.udp?.find((a) => a.ok);
-  const dnsMap: Record<string, string> = {
-    VALID: "DNS 解析正确",
-    ERROR: "DNS 有回包，解析返回错误",
-    UNEXPECTED: "DNS 有回包，答案不符",
+  const observation = node.published_observation;
+  const previous = node.udp_success_at ? ` · 最近通过 ${formatDate(node.udp_success_at)}` : "";
+  if (!observation) return <span>末次检测明细缺失{previous}</span>;
+  if (observation.udp_status === "NOT_SUPPORTED") return <span>配置声明仅 TCP</span>;
+  if (observation.udp_status === "FAILED") return <span>本次多次尝试均无回包{previous}</span>;
+  if (observation.udp_status !== "SUCCESS") return <span>本次未测 UDP{previous}</span>;
+  const sample = observation.precheck_metadata?.udp?.find((attempt) => attempt.ok);
+  const dnsLabels: Record<string, string> = {
+    VALID: "DNS 解析正确", ERROR: "DNS 返回错误", UNEXPECTED: "DNS 答案不符",
   };
-  const label = sample?.target?.startsWith("stun-")
-    ? "STUN 有回包"
-    : (sample?.dns_response ? dnsMap[sample.dns_response] : undefined) || "公共 STUN/DNS 有回包";
-  return (
-    <span>
-      {label} · 往返约 {node.udp_ms} ms
-      {node.udp_success_at ? ` · ${formatDate(node.udp_success_at)}` : ""}
-      {other && (
-        <span className="muted">；UDP 出口 {node.udp_exit_ip}（与 TCP 落地不同）</span>
-      )}
-    </span>
-  );
+  const label = sample?.target?.startsWith("stun-") ? "STUN 有回包"
+    : sample?.dns_response ? dnsLabels[sample.dns_response] || "DNS 有回包" : "UDP 有回包";
+  const comparable = (observation.status === "UP" || observation.status === "DEGRADED")
+    && observation.echo_source !== "fallback" && observation.exit_ip && observation.udp_exit_ip;
+  const comparison = comparable
+    ? observation.exit_ip === observation.udp_exit_ip ? "同次 TCP 与 UDP 出口相同"
+      : `UDP 出口 ${observation.udp_exit_ip}，与同次 TCP 出口不同`
+    : "本次缺少可比对的出口";
+  return <span>{label} · {formatMs(observation.udp_duration_ms)} · {comparison}</span>;
 }
 
 function WeekTimeline({ days }: { days?: ObservationDay[] }) {
@@ -198,13 +181,14 @@ function AccessContent({
 }) {
   const grades = access.grades || {};
   const chosen = grades[vantage];
+  const ambiguous = (access.entry_candidates?.length || 0) > 1;
   const why = (v: Vantage) => {
+    if (ambiguous) return "多个候选，未确认入口";
     if (access.icmp_only) return "UDP 入口 · 暂无参考样本";
     if (access.cloudflare) return "Cloudflare 入口：共用 CF 类结果";
     if (!access.target) return "无 IPv4 入口，未测";
     return v.startsWith("CN-") ? "等待晚高峰测量" : "等待测量";
   };
-  const measurements = access.measurements || [];
 
   return (
     <div className="stack">
@@ -213,12 +197,11 @@ function AccessContent({
           <>
             <div className="row-wrap">
               <GradeBadge grade={node.quality_grade} vantage={vantage} />
-              {vantage === "CN" && chosen?.limiting_vantage && (
+              {vantage === "CN" && chosen?.grade !== "D" && chosen?.limiting_vantage && (
                 <span className="muted small">短板 · {vantageName(chosen.limiting_vantage)}</span>
               )}
               <span className="tag">
-                {(chosen?.access_evidence && ACCESS_EVIDENCE_LABEL[chosen.access_evidence]) ||
-                  "接入待测"}
+                {gradeEvidenceText({...node, failed_vantages: chosen?.evidence?.failed_vantages ?? node.failed_vantages}, vantage)}
               </span>
             </div>
             {chosen?.reasons && chosen.reasons.length > 0 && (
@@ -236,6 +219,13 @@ function AccessContent({
         )}
       </div>
 
+      {ambiguous && <p className="callout">解析得到 {access.entry_candidates?.length} 个候选地址。实际使用的入口待确认。候选为 {access.entry_candidates?.join("、")}。</p>}
+      {chosen && <p className="muted small">{chosen.evidence
+        ? `策略 v${chosen.evidence.policy_version ?? "未知"} · 接入窗口（起点不含）${formatDate(chosen.evidence.window_start)} 至 ${formatDate(chosen.evidence.window_end)} · 日检 ${chosen.evidence.daily_from} 至 ${chosen.evidence.daily_to}（北京时间）`
+        : "此历史等级未记录精确取样窗口及策略版本。"}
+      </p>}
+      {chosen?.evidence?.observation_id && chosen.evidence.observation_id !== access.observation_id &&
+        <p className="callout">该等级基于上一次发布的入口观测，最新入口需等待重算。</p>}
       <div className="table-wrap">
         <table className="data-table">
           <thead>
@@ -256,8 +246,9 @@ function AccessContent({
                 抖动
               </th>
               <th scope="col" className="num">
-                样本（探针）
+                性能样本（来源）
               </th>
+              <th scope="col">同端点失败证据</th>
               <th scope="col">接入 / 稳定</th>
               <th scope="col">去程经过</th>
             </tr>
@@ -276,6 +267,9 @@ function AccessContent({
                   </td>
                   <td data-label="样本范围">
                     {(g?.access_evidence && ACCESS_EVIDENCE_LABEL[g.access_evidence]) || "—"}
+                    {g?.evidence?.direct_success_sources != null && <div className="muted small">
+                      {v === "CN" ? "短板视角" : "此视角"}定档时段有 {g.evidence.direct_success_sources} 个端点成功来源
+                    </div>}
                   </td>
                   <td className="num" data-label="RTT">
                     {g?.unreachable ? (
@@ -298,6 +292,15 @@ function AccessContent({
                   <td className="num" data-label="样本">
                     {g ? `${g.samples}（${g.probes}）` : "—"}
                   </td>
+                  <td data-label="同端点失败证据">
+                    {v === "CN" && g?.evidence?.failed_vantages?.length
+                      ? g.evidence.failed_vantages.map(vantageName).join("、")
+                      : g?.evidence?.failure_count
+                      ? <><span>{g.evidence.failure_count} 条 · {g.evidence.failure_sources} 个来源 · {g.evidence.failure_hours} 个小时桶</span>
+                        <div className="muted small">首次 {formatDate(g.evidence.first_failure_at)} · 末次 {formatDate(g.evidence.last_failure_at)}</div>
+                        <div className="muted small">本窗最近成功 {g.evidence.last_success_at ? formatDate(g.evidence.last_success_at) : "无记录"}</div></>
+                      : g?.unreachable ? "旧等级未留存计数" : "—"}
+                  </td>
                   <td data-label="接入/稳定">
                     {g
                       ? `${(g.access_band && BAND_LABEL[g.access_band]) || "未测"} / ${(g.stability_band && BAND_LABEL[g.stability_band]) || "不足"}`
@@ -309,7 +312,8 @@ function AccessContent({
                         className="mono small"
                         title={`测于 ${formatDate(trace.measured_at)}`}
                       >
-                        {trace.hop_asns.map((x) => "AS" + x).join(" → ")}
+                        {trace.hop_asns.map((x) => "AS" + x).join(" → ") || "未识别 ASN"}
+                        <span className="muted small"> · {trace.reached ? "到达测量目标" : "仅中间跳点"} · 前缀 {access.prefix} · {formatDate(trace.measured_at)}</span>
                       </span>
                     ) : (
                       "—"
@@ -327,72 +331,7 @@ function AccessContent({
         样本定档，海外使用全天样本。入口范围见表，去程显示实测 ASN。稳定性来自美国 Runner 日检。
       </p>
 
-      <details className="nested-details">
-        <summary>单次测量记录（{measurements.length}）</summary>
-        {measurements.length === 0 ? (
-          <p className="muted small">暂无单次测量记录。</p>
-        ) : (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">时间</th>
-                  <th scope="col">视角</th>
-                  <th scope="col">目标</th>
-                  <th scope="col">探针</th>
-                  <th scope="col" className="num">
-                    收到/发送
-                  </th>
-                  <th scope="col" className="num">
-                    平均 RTT
-                  </th>
-                  <th scope="col">测量 ID</th>
-                </tr>
-              </thead>
-              <tbody>
-                {measurements.map((m, idx) => (
-                  <tr key={`${m.measurement_id || idx}`}>
-                    <td data-label="时间">{formatDate(m.measured_at)}</td>
-                    <td data-label="视角">
-                      {(m.purpose === "REACH" ? "大陆可达检查" : vantageName(m.vantage)) +
-                        (m.peak ? "（晚高峰）" : "")}
-                    </td>
-                    <td data-label="目标">
-                      {m.target === access.target ? "本入口" : "共享参考入口"}
-                    </td>
-                    <td data-label="探针">
-                      {[m.probe_city, m.probe_asn ? `AS${m.probe_asn}` : null]
-                        .filter(Boolean)
-                        .join(" · ") || "—"}
-                    </td>
-                    <td className="num" data-label="收到/发送">
-                      {m.received}/{m.sent}
-                    </td>
-                    <td className="num" data-label="平均 RTT">
-                      {formatMs(m.rtt_avg)}
-                    </td>
-                    <td data-label="测量 ID">
-                      {m.measurement_id ? (
-                        <a
-                          href={`https://api.globalping.io/v1/measurements/${encodeURIComponent(m.measurement_id)}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="mono small inline-link"
-                        >
-                          {m.measurement_id}
-                          <ExternalLink size={11} />
-                        </a>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </details>
+      <AccessMeasurements key={access.observation_id || node.id} nodeId={node.id} access={access} vantage={vantage} />
     </div>
   );
 }
@@ -621,6 +560,8 @@ export function NodeDetailPage({ params }: { params: URLSearchParams }) {
 
   const vantage: Vantage = node.vantage || "CN";
   const obs = node.published_observation;
+  const observations = node.observations;
+  const successHttp = node.success_http_at ? { at: node.success_http_at, ms: node.success_http_ms } : observations?.previous_success_http;
   const flags = node.identity_flags || 0;
   const identityNotices = [
     flags & 1
@@ -676,8 +617,8 @@ export function NodeDetailPage({ params }: { params: URLSearchParams }) {
             </div>
           </div>
           <div className="detail-metric">
-            <span className="detail-metric-label">Runner 代理延迟</span>
-            <div className="detail-metric-val">{formatMs(node.http_duration_ms)}</div>
+            <span className="detail-metric-label">{obs?.echo_source === "fallback" ? "本次备用 HTTP 耗时" : "本次代理 HTTP 耗时"}</span>
+            <div className="detail-metric-val">{formatMs(obs?.http_duration_ms)}</div>
           </div>
           <div className="detail-metric">
             <span className="detail-metric-label">UDP 转发</span>
@@ -753,19 +694,12 @@ export function NodeDetailPage({ params }: { params: URLSearchParams }) {
                 {node.exit_asn === 13335 ? "CF 落地 · 不分级" : "当前暂无等级"}
               </span>
             )}
-            {node.quality_grade && node.limiting_vantage && vantage === "CN" && (
+            {node.quality_grade && node.quality_grade !== "D" && node.limiting_vantage && vantage === "CN" && (
               <span className="meta-pill">{vantageName(node.limiting_vantage)}短板</span>
             )}
             {node.quality_grade && (
               <span className="meta-pill">
-                {node.unreachable
-                  ? "入口重复失败"
-                  : node.endpoint_verified
-                    ? "端点已确认"
-                    : node.access_evidence === "ENDPOINT"
-                      ? "端点待补测"
-                      : (node.access_evidence && ACCESS_EVIDENCE_LABEL[node.access_evidence]) ||
-                        "接入待测"}
+                {gradeEvidenceText(node, vantage)}
               </span>
             )}
             {(node.checked_7d || 0) > 0 && (
@@ -775,6 +709,7 @@ export function NodeDetailPage({ params }: { params: URLSearchParams }) {
             )}
           </div>
           <WeekTimeline days={node.observations?.days} />
+          <p className="muted small">当前环境连续失败 {observations?.failures ?? "—"} 次 · 近七天实检未通过 {observations?.days?.filter((day) => day.status === "DOWN").length ?? "—"} 天 · 最近保留实检 {formatDate(observations?.last_actual_at)}</p>
         </section>
 
         {node.classification && (
@@ -795,6 +730,7 @@ export function NodeDetailPage({ params }: { params: URLSearchParams }) {
               </span>
             </div>
             <p className="hint">{CLASSIFICATION_REASONS[node.classification.classification_basis]}</p>
+            <p className="muted small">全部来源最近出现 {formatDate(observations?.last_source_seen)} · 在列来源最近出现 {formatDate(observations?.last_present_seen)}</p>
             {node.classification.classification_note && (
               <p className="callout">{node.classification.classification_note}</p>
             )}
@@ -1007,8 +943,13 @@ export function NodeDetailPage({ params }: { params: URLSearchParams }) {
           </dl>
 
           <dl className="kv-list">
-            <dt>美国 Runner 代理延迟</dt>
-            <dd>{formatMs(node.http_duration_ms)}</dd>
+            <dt>{obs?.echo_source === "fallback" ? "本次备用 HTTP 请求" : "本次代理 HTTP 请求"}</dt>
+            <dd>{formatMs(obs?.http_duration_ms)}</dd>
+            <dt>整个检测尝试</dt>
+            <dd>{formatMs(obs?.check_duration_ms)}</dd>
+            {successHttp && <><dt>最近成功 HTTP 请求</dt><dd>{formatMs(successHttp.ms)} · {formatDate(successHttp.at)}</dd></>}
+            {!successHttp && obs?.http_duration_ms == null && node.http_duration_ms != null &&
+              <><dt>历史留存 HTTP 耗时</dt><dd>{formatMs(node.http_duration_ms)} · 观测时间未知</dd></>}
             <dt>首次加入</dt>
             <dd>
               {formatDate(node.first_seen_at)}
@@ -1167,7 +1108,7 @@ export function NodeDetailPage({ params }: { params: URLSearchParams }) {
                   <th scope="col">结果</th>
                   <th scope="col">落地</th>
                   <th scope="col" className="num">
-                    延迟
+                    HTTP / 整个尝试
                   </th>
                   <th scope="col">阶段</th>
                   <th scope="col">原因</th>
@@ -1175,8 +1116,8 @@ export function NodeDetailPage({ params }: { params: URLSearchParams }) {
               </thead>
               <tbody>
                 {node.history.map((r, idx) => (
-                  <tr key={idx}>
-                    <td data-label="时间">{formatDate(r.checked_at)}</td>
+                  <tr key={r.id ?? idx}>
+                    <td data-label="时间">{formatDate(r.checked_at)}{r.attempt_no && <div className="muted small">第 {r.attempt_no} 次尝试</div>}</td>
                     <td data-label="结果">
                       <StatusBadge status={r.status} />
                     </td>
@@ -1188,10 +1129,18 @@ export function NodeDetailPage({ params }: { params: URLSearchParams }) {
                           : "—"}
                     </td>
                     <td className="num" data-label="延迟">
-                      {formatMs(r.http_duration_ms)}
+                      {formatMs(r.http_duration_ms)} / {formatMs(r.check_duration_ms)}
+                      {r.echo_source === "fallback" && <div className="muted small">备用请求</div>}
                     </td>
                     <td data-label="阶段" className="small muted">
                       DNS {r.dns_status} · TCP {r.tcp_status} · 代理 {r.proxy_status}
+                      {r.precheck_metadata?.tcp && <div>
+                        {r.precheck_metadata.tcp.cached ? "复用 TCP 预检" : r.precheck_metadata.tcp.cached === false ? "新 TCP 预检" : "TCP 缓存情况未知"}
+                        {r.precheck_metadata.tcp.cache_age_ms != null && ` · 缓存年龄 ${formatMs(r.precheck_metadata.tcp.cache_age_ms)}`}
+                        {r.precheck_metadata.tcp.rounds != null && ` · ${r.precheck_metadata.tcp.rounds} 轮`}
+                        {r.precheck_metadata.tcp.confirmed && " · 失败已确认"}
+                      </div>}
+                      {r.precheck_metadata?.sampled_full && <div>完整抽测 · {r.precheck_metadata.sample_reason || "历史原因未记录"}</div>}
                     </td>
                     <td data-label="原因">
                       {r.error_code ? errorText(r.error_code) : "—"}

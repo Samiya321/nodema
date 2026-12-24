@@ -9,7 +9,7 @@ import {
   formatMs,
   operatorOf,
 } from "../../lib/format";
-import { ACCESS_EVIDENCE_LABEL, isAvailableStatus, isCarrierVantage, vantageName } from "../../lib/grades";
+import { gradeEvidenceText, isAvailableStatus, isCarrierVantage, vantageName } from "../../lib/grades";
 import { nodeHref } from "../../lib/router";
 import type { NodeListItem, Vantage } from "../../types/api";
 
@@ -48,16 +48,11 @@ function IndeterminateCheckbox({
 function GradeCell({ node, vantage }: { node: NodeListItem; vantage: Vantage }) {
   if (node.quality_grade) {
     const limiting =
-      vantage === "CN" && node.limiting_vantage
+      vantage === "CN" && node.quality_grade !== "D" && node.limiting_vantage
         ? `${vantageName(node.limiting_vantage)}短板`
         : null;
-    const evidence =
-      node.endpoint_verified || node.unreachable
-        ? null
-        : node.access_evidence === "ENDPOINT"
-          ? "端点待补测"
-          : (node.access_evidence ? ACCESS_EVIDENCE_LABEL[node.access_evidence] : null) || "接入待测";
-    const caption = [limiting, evidence].filter(Boolean).join(" · ");
+    const caption = [gradeEvidenceText(node, vantage), limiting,
+      node.stability_band && `稳定 ${node.stability_band}`].filter(Boolean).join(" · ");
     return (
       <div className="grade-cell">
         <div className="grade-cell-main">
@@ -216,6 +211,7 @@ export function NodeTable({
             {sortHeader("avail")}
             {sortHeader("route")}
             {!hideOperator && sortHeader("operator", "col-operator")}
+            {sortHeader("http", "num")}
             {sortHeader("checked", "num")}
           </tr>
         </thead>
@@ -339,6 +335,14 @@ export function NodeTable({
                     )}
                   </td>
                 )}
+                <td className="num" data-label="本次 HTTP">
+                  {n.last_checked_at ? <details>
+                    <summary aria-label="查看检测耗时">{formatMs(n.current_http_ms)}</summary>
+                    <div>整个尝试 {formatMs(n.attempt_ms)}</div>
+                    {n.success_http_at ? <div>最近成功 {formatMs(n.success_http_ms)} · {formatAgo(n.success_http_at)}</div>
+                      : n.current_http_ms == null && n.retained_http_ms != null && <div>历史留存 {formatMs(n.retained_http_ms)} · 时间未知</div>}
+                  </details> : "—"}
+                </td>
                 <td className="num muted" data-label="最近检测">
                   {formatAgo(n.last_checked_at)}
                 </td>

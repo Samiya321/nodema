@@ -10,7 +10,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function createMockApi({ authenticated = true }: { authenticated?: boolean } = {}) {
+function createMockApi({ authenticated = true, detail = {} }: { authenticated?: boolean; detail?: Record<string, unknown> } = {}) {
   let authed = authenticated;
   const calls: string[] = [];
 
@@ -221,6 +221,7 @@ function createMockApi({ authenticated = true }: { authenticated?: boolean } = {
         sources: [],
         exports: [],
         history: [],
+        ...detail,
       });
     }
 
@@ -256,6 +257,9 @@ function createMockApi({ authenticated = true }: { authenticated?: boolean } = {
 
     if (url === "/api/exports/preview") {
       return jsonResponse({ count: 18 });
+    }
+    if (url.startsWith("/api/exports/preview/members?")) {
+      return jsonResponse({count: 1, at: "2026-12-17T12:00:00Z", items: [{id:"node-1",short_id:"N00001",position:1}]});
     }
 
     return jsonResponse({ error_code: "NOT_FOUND" }, 404);
@@ -322,6 +326,23 @@ describe("Nodema Dashboard App", () => {
     await waitFor(() => {
       expect(screen.getByText(/预计符合条件 18 个节点/)).toBeInTheDocument();
     });
+    fireEvent.click(screen.getByRole("button", {name:"预览候选成员"}));
+    expect(await screen.findByRole("link",{name:"N00001"})).toBeInTheDocument();
+  });
+
+  it.each([
+    [null, "本次缺少可比对的出口"],
+    ["192.0.2.3", "与同次 TCP 出口不同"],
+    ["192.0.2.2", "同次 TCP 与 UDP 出口相同"],
+  ])("compares UDP only within the published attempt (%s)", async (exit, expected) => {
+    createMockApi({detail:{udp_state:"SUCCESS", exit_ip:"192.0.2.1", http_duration_ms:777,
+      published_observation:{status:"UP",exit_ip:exit,udp_exit_ip:"192.0.2.2",udp_status:"SUCCESS",http_duration_ms:null,check_duration_ms:1600}}});
+    window.location.hash = "#/nodes?node=node-1&vantage=CN";
+    render(<App />);
+    const fold = await screen.findByRole("button", {name:/入口、落地与检测参数/});
+    if (fold.getAttribute("aria-expanded") !== "true") fireEvent.click(fold);
+    expect(screen.getByText(new RegExp(expected!))).toBeInTheDocument();
+    expect(screen.getByText(/777 ms · 观测时间未知/)).toBeInTheDocument();
   });
 
   it("preserves filtered node list URL when navigating to node detail", async () => {

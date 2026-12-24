@@ -164,8 +164,17 @@ export async function probeStatus(rows: Rows, vantage: string | null, fresh = 36
   ) AS status`, [chosen, fresh]))[0].status;
 }
 
-export async function nodeAccess(rows: Rows, id: string) {
-  const result = (await rows("SELECT nodema_node_access($1) AS access", [id]))[0]?.access;
+export async function nodeAccess(rows: Rows, id: string, params = new URLSearchParams()) {
+  const section = params.get("section") ?? "endpoint";
+  const at = params.get("before_at"), row = params.get("before_id");
+  const size = Number(params.get("limit") ?? 40);
+  if (!["endpoint", "prefix"].includes(section) || !Number.isInteger(size) || size < 1 || size > 100 ||
+      (at === null) !== (row === null) ||
+      (at !== null && (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/.test(at) || !Number.isFinite(Date.parse(at)))) ||
+      (row !== null && (!/^[1-9]\d{0,18}$/.test(row) || BigInt(row) > 9223372036854775807n))) {
+    throw new SafeError("INVALID_NODE_QUERY");
+  }
+  const result = (await rows("SELECT nodema_access_evidence($1,$2,$3,$4,$5) AS access", [id, section, at, row, size]))[0]?.access;
   if (!result) throw new SafeError("NODE_NOT_FOUND", 404);
   return result;
 }

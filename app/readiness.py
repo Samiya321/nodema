@@ -5,7 +5,7 @@ import sqlalchemy as sa
 from app.checker.health import HealthChecker
 from app.domain import AssetError
 
-SCHEMA_REVISION = "0029_maintenance_performance"
+SCHEMA_REVISION = "0030_grading_evidence"
 
 
 def readiness(assets, settings, *, network=False, checker_factory=None):

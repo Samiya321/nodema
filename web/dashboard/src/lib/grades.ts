@@ -27,6 +27,21 @@ export const ACCESS_EVIDENCE_LABEL: Record<string, string> = {
 };
 
 export const GRADES: readonly QualityGrade[] = ["S", "A", "B", "C", "D", "PENDING"];
+
+export function gradeEvidenceText(node: {
+  quality_grade?: QualityGrade | null; failed_vantages?: Vantage[] | null;
+  endpoint_verified?: boolean | null; access_evidence?: string | null;
+}, vantage: Vantage) {
+  if (node.quality_grade === "D") {
+    if (vantage !== "CN") return `${vantageName(vantage)}入口重复失败`;
+    return node.failed_vantages?.length
+      ? `${node.failed_vantages.map(vantageName).join("、")}重复失败`
+      : "重复失败 · 触发视角见详情";
+  }
+  if (node.endpoint_verified) return vantage === "CN" ? "三网端点已确认" : "端点已确认";
+  const scope = node.access_evidence && ACCESS_EVIDENCE_LABEL[node.access_evidence];
+  return [vantage === "CN" ? "三网待确认" : "端点待确认", scope || "缺少接入样本"].join(" · ");
+}
 export const BUCKETS: readonly QualityBucket[] = [...GRADES, "NONE", "OFF"];
 
 export const GRADE_TEXT: Record<QualityGrade, string> = {

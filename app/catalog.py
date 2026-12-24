@@ -48,6 +48,7 @@ FILTER_KEYS = {
     "min_success_rate",
     "max_timeout_rate",
     "max_http_ms",
+    "max_current_http_ms",
     "max_http_p95_ms",
     "min_samples",
     "min_age_days",
@@ -69,6 +70,8 @@ FILTER_KEYS = {
     "unreachable",
     "endpoint_verified",
     "stable_exit",
+    "fixed_exit_udp",
+    "one_per_endpoint",
     "best_per_server",
     "udp",
 }
@@ -80,6 +83,8 @@ BOOLEAN_KEYS = (
     "unreachable",
     "endpoint_verified",
     "stable_exit",
+    "fixed_exit_udp",
+    "one_per_endpoint",
     "best_per_server",
     "udp",
 )
@@ -295,7 +300,8 @@ class Catalog:
             raise AssetError("NODE_NOT_FOUND")
         with self.sessions() as session:
             lineage, observations, classification = session.execute(
-                sa.text("""SELECT nodema_node_lineage(:id),nodema_node_observations(:id),
+                sa.text("""SELECT nodema_node_lineage(:id),
+                  nodema_node_observations(:id) || nodema_observation_evidence(:id),
                   (SELECT to_jsonb(c)-'node_id'-'provider_id'-'credential_shared'
                    FROM nodema_node_classification c WHERE c.node_id=:id)"""),
                 {"id": node_id},

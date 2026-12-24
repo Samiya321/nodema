@@ -1034,6 +1034,10 @@ class ScanService:
             "last_exit_asn": result.exit_asn,
             "last_exit_asn_org": result.exit_asn_org,
             "last_http_duration_ms": result.http_duration_ms,
+            "success_http_ms": sa.case((success, result.http_duration_ms)),
+            "success_http_at": sa.case(
+                (success & result.http_duration_ms.is_not(None), result.checked_at)
+            ),
             "entry_country": result.entry_country,
             "entry_asn": result.entry_asn,
             "probe_key": result.probe_key,
@@ -1093,6 +1097,8 @@ class ScanService:
             "last_exit_asn",
             "last_exit_asn_org",
             "last_http_duration_ms",
+            "success_http_ms",
+            "success_http_at",
             "entry_country",
             "entry_asn",
         ):

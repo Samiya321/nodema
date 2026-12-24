@@ -211,7 +211,17 @@ export interface ProbeStatus {
 }
 
 // ---- Nodes ----
-export interface NodeListItem {
+interface GradingEvidenceSummary {
+  failed_vantages?: Vantage[] | null;
+  stability_band?: string | null;
+  current_http_ms?: number | null;
+  attempt_ms?: number | null;
+  retained_http_ms?: number | null;
+  success_http_ms?: number | null;
+  success_http_at?: string | null;
+}
+
+export interface NodeListItem extends GradingEvidenceSummary {
   id: string;
   short_id: string;
   name: string;
@@ -298,7 +308,16 @@ export interface ObservationDay {
   failed: number;
 }
 
-export interface NodeDetail {
+interface AttemptEvidence {
+  decision?: string;
+  sampled_full?: boolean;
+  sample_reason?: string;
+  tcp?: {cached?: boolean; cache_age_ms?: number; confirmed?: boolean; rounds?: number; addresses?: unknown[]};
+  direct_exit_match?: boolean | null;
+  udp?: Array<{ ok?: boolean; target?: string; dns_response?: string }>;
+}
+
+export interface NodeDetail extends GradingEvidenceSummary {
   id: string;
   short_id: string;
   name: string;
@@ -319,6 +338,7 @@ export interface NodeDetail {
   endpoint_verified?: boolean | null;
   access_evidence?: AccessEvidence | null;
   unreachable?: boolean | null;
+  grade_unreachable?: boolean | null;
   avail_7d?: number;
   checked_7d?: number;
   entry_country?: string | null;
@@ -365,14 +385,24 @@ export interface NodeDetail {
   last_error_code?: string | null;
   next_full_check_at?: string | null;
   published_observation?: {
+    checked_at?: string;
+    status?: NodeStatus;
+    exit_ip?: string | null;
+    udp_exit_ip?: string | null;
+    udp_status?: UdpState | null;
+    udp_duration_ms?: number | null;
+    http_duration_ms?: number | null;
+    check_duration_ms?: number | null;
     echo_source?: string | null;
     entry_ips?: string[];
-    precheck_metadata?: {
-      direct_exit_match?: boolean | null;
-      udp?: Array<{ ok?: boolean; target?: string; dns_response?: string }>;
-    };
+    precheck_metadata?: AttemptEvidence;
   } | null;
   observations?: {
+    failures?: number | null;
+    last_actual_at?: string | null;
+    previous_success_http?: {ms: number; at: string} | null;
+    last_source_seen?: string | null;
+    last_present_seen?: string | null;
     days?: ObservationDay[];
     exit?: {
       observed_days: number;
@@ -397,6 +427,11 @@ export interface NodeDetail {
     serving: boolean;
   }>;
   history: Array<{
+    id?: string | number;
+    attempt_no?: number;
+    measurement_kind?: string;
+    check_duration_ms?: number | null;
+    precheck_metadata?: AttemptEvidence;
     checked_at: string;
     status: NodeStatus;
     exit_country?: string | null;
@@ -424,27 +459,36 @@ export interface NodeAccessGrade {
   access_band?: string | null;
   stability_band?: string | null;
   reasons?: string[];
+  endpoint_verified?: boolean;
+  evidence?: {
+    window_start: string; window_end: string; daily_from: string; daily_to: string;
+    policy_version: number | null; probe_key?: string | null; observation_id?: string | null;
+    target?: string | null; failed_vantages?: Vantage[]; witness_ids?: string[];
+    failure_count?: number; failure_sources?: number; failure_hours?: number;
+    first_failure_at?: string | null; last_failure_at?: string | null; last_success_at?: string | null;
+    direct_success_sources?: number; performance_success_sources?: number; performance_success_days?: number;
+  } | null;
+}
+
+export interface AccessMeasurement {
+  id: string; measured_at: string; purpose?: string; vantage: Vantage;
+  peak: boolean; protocol?: string; target: string; probe_city?: string | null; probe_asn?: number | null;
+  received: number; sent: number; rtt_avg?: number | null; measurement_id?: string | null;
 }
 
 export interface NodeAccessData {
+  prefix?: string | null;
+  entry_candidates?: string[];
+  observation_id?: string | null;
+  section?: "endpoint" | "prefix";
+  next_cursor?: {at: string; id: string} | null;
+  witnesses?: AccessMeasurement[];
   target?: string | null;
   icmp_only?: boolean;
   cloudflare?: boolean;
   grades?: Partial<Record<Vantage, NodeAccessGrade>>;
-  traces?: Partial<Record<Vantage, { measured_at: string; hop_asns: number[] }>>;
-  measurements?: Array<{
-    measured_at: string;
-    purpose?: string;
-    vantage: Vantage;
-    peak: boolean;
-    target: string;
-    probe_city?: string | null;
-    probe_asn?: number | null;
-    received: number;
-    sent: number;
-    rtt_avg?: number | null;
-    measurement_id?: string | null;
-  }>;
+  traces?: Partial<Record<Vantage, { measured_at: string; hop_asns: number[]; prefix?: string; reached?: boolean }>>;
+  measurements?: AccessMeasurement[];
 }
 
 export interface NodeShareLink {
@@ -604,6 +648,8 @@ export interface ExportFilterSpec {
   min_quality_grade?: QualityGrade | "";
   quality_buckets?: QualityBucket[];
   best_per_server?: boolean;
+  one_per_endpoint?: boolean;
+  fixed_exit_udp?: boolean;
   udp?: boolean;
   exit_ip_type?: IpType | "";
   exit_ip_proxy?: boolean;

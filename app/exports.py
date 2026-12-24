@@ -83,6 +83,26 @@ class ExportService:
             )
             return {"count": count}
 
+    def preview_members(self, format, filters, offset=0, limit=50, profile=None):
+        if not 0 <= offset <= 2147483647 or not 1 <= limit <= 100:
+            raise AssetError("INVALID_PAGINATION")
+        with self.sessions() as session:
+            normalized = validate(session, format, filters)
+            return session.scalar(
+                sa.text(
+                    "SELECT nodema_export_preview_page(CAST(:filters AS jsonb),now(),:fresh,"
+                    ":template,:offset,:limit,:profile)"
+                ),
+                {
+                    "filters": json.dumps(normalized),
+                    "fresh": self.settings.freshness_hours,
+                    "template": self.settings.name_template,
+                    "offset": offset,
+                    "limit": limit,
+                    "profile": profile,
+                },
+            )
+
     def member_page(self, export_id, offset=0, limit=50, version=None):
         if not 0 <= offset <= 2147483647 or not 1 <= limit <= 100:
             raise AssetError("INVALID_PAGINATION")

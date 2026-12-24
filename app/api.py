@@ -1,6 +1,7 @@
 """Authenticated single-admin API; long-running detection remains a CLI/Actions job."""
 
 import hmac
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -206,9 +207,32 @@ def create_app(settings=None, *, assets=None):
             )
 
     @app.get("/api/nodes/{node_id}/access", dependencies=auth)
-    def node_access(node_id: UUID):
+    def node_access(
+        node_id: UUID,
+        section: str = "endpoint",
+        before_at: datetime | None = None,
+        before_id: int | None = None,
+        limit: int = 40,
+    ):
+        if (
+            section not in {"endpoint", "prefix"}
+            or not 1 <= limit <= 100
+            or (before_at is None) != (before_id is None)
+            or (before_at is not None and before_at.utcoffset() is None)
+            or (before_id is not None and not 1 <= before_id <= 2**63 - 1)
+        ):
+            raise AssetError("INVALID_NODE_QUERY")
         with assets.sessions() as session:
-            result = session.scalar(sa.text("SELECT nodema_node_access(:id)"), {"id": node_id})
+            result = session.scalar(
+                sa.text("SELECT nodema_access_evidence(:id,:section,:at,:row,:size)"),
+                {
+                    "id": node_id,
+                    "section": section,
+                    "at": before_at,
+                    "row": before_id,
+                    "size": limit,
+                },
+            )
         if result is None:
             raise AssetError("NODE_NOT_FOUND")
         return result
@@ -466,6 +490,12 @@ def create_app(settings=None, *, assets=None):
     @app.post("/api/exports/preview", dependencies=auth)
     def export_preview(body: ExportCreate):
         return exports.preview(body.format, body.filters)
+
+    @app.post("/api/exports/preview/members", dependencies=auth)
+    def preview_members(
+        body: ExportCreate, offset: int = 0, limit: int = 50, profile: UUID | None = None
+    ):
+        return exports.preview_members(body.format, body.filters, offset, limit, profile)
 
     @app.get("/api/exports/{export_id}/members", dependencies=auth)
     def export_members(

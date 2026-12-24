@@ -139,6 +139,7 @@ class Sample:
     peak: bool
     probe: str
     measured_at: datetime | None = None
+    result_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -179,18 +180,23 @@ def repeated_failure(samples: list[Sample]) -> bool:
     )
 
 
-def recent_failure(samples: list[Sample], now: datetime) -> datetime | None:
-    """Exact endpoint, one vantage, recent failures strictly after its last success."""
+def failure_window(samples: list[Sample], now: datetime):
     last_success = max(
-        (s.measured_at for s in samples if s.received and s.measured_at is not None),
-        default=now - FAILURE_WINDOW,
+        (s.measured_at for s in samples if s.received and s.measured_at and s.measured_at <= now),
+        default=None,
     )
-    cutoff = max(last_success, now - FAILURE_WINDOW)
+    cutoff = max(last_success or now - FAILURE_WINDOW, now - FAILURE_WINDOW)
     failed = [
         s
         for s in samples
         if not s.received and s.measured_at is not None and cutoff < s.measured_at <= now
     ]
+    return last_success, failed
+
+
+def recent_failure(samples: list[Sample], now: datetime) -> datetime | None:
+    """Exact endpoint, one vantage, recent failures strictly after its last success."""
+    _, failed = failure_window(samples, now)
     return max(s.measured_at for s in failed) if repeated_failure(failed) else None
 
 

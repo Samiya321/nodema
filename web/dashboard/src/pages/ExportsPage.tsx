@@ -108,6 +108,49 @@ function SubscriptionLinkModal({
   );
 }
 
+interface PreviewPage {
+  count: number; at: string;
+  items: Array<{id: string; short_id: string; position: number; previous?: boolean | null}>;
+  comparison?: {version: number; added: number; removed: number} | null;
+}
+
+function CandidatePreview({format, filters, profile}: {
+  format: ExportFormat; filters: string; profile?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [offset, setOffset] = useState(0);
+  const [result, setResult] = useState<PreviewPage | null>(null);
+  const [error, setError] = useState("");
+  const size = 25;
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    const params = new URLSearchParams({ offset: String(offset), limit: String(size) });
+    if (profile) params.set("profile", profile);
+    setResult(null);
+    setError("");
+    api<PreviewPage>(`/exports/preview/members?${params}`, {
+      method: "POST", body: {format, filters: JSON.parse(filters)},
+    }).then((page) => { if (active) setResult(page); }, (reason) => {
+      if (active) setError(errorText(reason instanceof ApiError ? reason.code : "OPERATION_FAILED"));
+    });
+    return () => { active = false; };
+  }, [open, offset, format, filters, profile]);
+  return <div className="stack-xs">
+    <button type="button" className="btn btn-sm" aria-expanded={open}
+      onClick={() => setOpen(!open)}>{open ? "收起候选成员" : "预览候选成员"}</button>
+    {open && (error ? <p role="alert">{error}</p> : !result ? <p role="status">正在读取候选成员…</p>
+      : <><p className="small">{formatDate(result.at)} · 按当前筛选、排序和数量上限选出 {result.count} 个候选
+        {result.comparison && ` · 与上次生成 v${result.comparison.version} 相比，新增 ${result.comparison.added}，移出 ${result.comparison.removed}`}</p>
+        <ol start={offset+1}>{result.items.map((item) => <li key={item.id}><a href={nodeHref(item.id)} target="_blank" rel="noreferrer">{item.short_id}</a>
+          {item.previous === false && " · 新增候选"}</li>)}</ol>
+        {(offset > 0 || offset+size < result.count) && <div className="row-wrap">
+          <button type="button" className="btn btn-sm" disabled={!offset} onClick={() => setOffset(offset-size)}>上一页</button>
+          <button type="button" className="btn btn-sm" disabled={offset+size>=result.count} onClick={() => setOffset(offset+size)}>下一页</button>
+        </div>}</>)}
+  </div>;
+}
+
 function ExportFormModal({
   providers,
   profile,
@@ -141,7 +184,7 @@ function ExportFormModal({
   );
   const [sourceId, setSourceId] = useState<string>(initialSpec.source_id || "");
   const [bestPerServer, setBestPerServer] = useState<boolean>(Boolean(initialSpec.best_per_server));
-  const [sort, setSort] = useState<string>((initialSpec.sort || "quality_grade:asc").split(",")[0]);
+  const [sort, setSort] = useState<string>(initialSpec.sort || "quality_grade:asc");
   const [limit, setLimit] = useState<string>(
     initialSpec.limit && initialSpec.limit < 100000 ? String(initialSpec.limit) : "",
   );
@@ -421,6 +464,7 @@ function ExportFormModal({
           <label className="field">
             <span className="field-label">排序</span>
             <select className="select" value={sort} onChange={(e) => setSort(e.target.value)}>
+              {!EXPORT_SORTS.some(([value]) => value === sort) && <option value={sort}>已保存的排序（{sort}）</option>}
               {EXPORT_SORTS.map(([k, label]) => (
                 <option key={k} value={k}>
                   {label}
@@ -543,6 +587,8 @@ function ExportFormModal({
           订阅包含参与检测、最近检测正常的节点。估算按当前数据，生成时可能跳过格式不兼容的节点。
         </p>
 
+        <CandidatePreview key={JSON.stringify([format, buildFilters()])} format={format}
+          filters={JSON.stringify(buildFilters())} profile={profile?.id} />
         <div className="export-form-footer">
           <div className="preview-pill" role="status">
             <span>{previewText}</span>
