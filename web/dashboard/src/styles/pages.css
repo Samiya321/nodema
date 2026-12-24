@@ -1238,6 +1238,16 @@
 }
 
 @media (max-width: 1120px) {
+  .nodes-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .node-peek {
+    position: static;
+    order: -1;
+    max-height: none;
+  }
+
   .country-layout {
     grid-template-columns: minmax(0, 1fr);
   }

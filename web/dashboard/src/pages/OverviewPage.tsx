@@ -72,8 +72,8 @@ export function OverviewPage({
           checks={checks}
           attention={attentionQ.data}
           pending={ops?.sources.pending ?? 0}
-          loading={statusQ.loading || attentionQ.loading}
-          failed={Boolean(statusQ.error || attentionQ.error)}
+          loading={statusQ.loading || attentionQ.loading || exportsQ.loading}
+          failed={Boolean(statusQ.error || attentionQ.error || exportsQ.error)}
         />
       </div>
 

@@ -14,6 +14,9 @@ import { nodeHref } from "../../lib/router";
 import type { NodeListItem, Vantage } from "../../types/api";
 import { nodeRowId } from "./useSteadyRow";
 
+/** Narrower windows have no room for a list beside a node, so they open the full page. Same width in pages.css. */
+const SPLIT_MIN_WIDTH = 1121;
+
 const UDP_LABEL: Record<string, string> = {
   SUCCESS: "通",
   FAILED: "不通",
@@ -276,7 +279,7 @@ export function NodeTable({
                       aria-current={pickedId === n.id || undefined}
                       onClick={(e) => {
                         const newTab = e.metaKey || e.ctrlKey || e.shiftKey || e.altKey;
-                        if (onPick && !newTab) {
+                        if (onPick && !newTab && window.innerWidth >= SPLIT_MIN_WIDTH) {
                           e.preventDefault();
                           onPick(n.id);
                         } else {

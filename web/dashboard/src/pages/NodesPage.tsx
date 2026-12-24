@@ -319,6 +319,7 @@ export function NodesPage({
 
   // Browsing nodes one after another should not fill the back button's history.
   const setPicked = (id: string | null) => {
+    if (id === pickedId) return;
     const row = id ?? pickedId;
     if (row) holdRow(row);
     const next = new URLSearchParams(params);

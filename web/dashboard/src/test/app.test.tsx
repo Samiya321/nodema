@@ -10,7 +10,11 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function createMockApi({ authenticated = true, detail = {} }: { authenticated?: boolean; detail?: Record<string, unknown> } = {}) {
+function createMockApi({
+  authenticated = true,
+  detail = {},
+  failing,
+}: { authenticated?: boolean; detail?: Record<string, unknown>; failing?: string } = {}) {
   let authed = authenticated;
   const calls: string[] = [];
 
@@ -53,6 +57,8 @@ function createMockApi({ authenticated = true, detail = {} }: { authenticated?: 
         testable: { SELF_HOSTED: 120, AIRPORT: 40 },
       });
     }
+
+    if (failing && url.startsWith(failing)) return jsonResponse({ error_code: "OPERATION_FAILED" }, 503);
 
     if (url === "/api/overview/status") {
       return jsonResponse({
@@ -367,7 +373,17 @@ describe("Nodema Dashboard App", () => {
     expect(screen.getByText(/777 ms · 观测时间未知/)).toBeInTheDocument();
   });
 
+  it("does not claim there is nothing to do when subscriptions cannot be read", async () => {
+    createMockApi({ failing: "/api/exports" });
+    render(<App />);
+
+    expect(await screen.findByText(/订阅读取失败/)).toBeInTheDocument();
+    expect(await screen.findByText(/有一部分状态读取失败/)).toBeInTheDocument();
+    expect(screen.queryByText("没有需要处理的事")).not.toBeInTheDocument();
+  });
+
   it("preserves filtered node list URL when navigating to node detail", async () => {
+    vi.stubGlobal("innerWidth", 1440);
     const { calls } = createMockApi({ authenticated: true });
     window.location.hash = "#/nodes?g=S&udp=1";
     render(<App />);
