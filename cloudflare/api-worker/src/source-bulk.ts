@@ -1,4 +1,4 @@
-import { SafeError } from "./crypto.js";
+import { SafeError } from "./security.js";
 
 type Row = Record<string, unknown>;
 type Rows = (sql: string, values?: unknown[]) => Promise<Row[]>;

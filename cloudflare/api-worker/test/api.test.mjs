@@ -5,9 +5,7 @@ import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import YAML from "yaml";
 import { Client } from "pg";
-import { cronTick, handle, nameFor, probeTick, runScheduled } from "../dist/index.js";
-import { Cipher } from "../dist/crypto.js";
-import { render } from "../dist/formats.js";
+import { cronTick, handle, probeTick, runScheduled } from "../dist/index.js";
 import { withName } from "../dist/share.js";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -25,7 +23,6 @@ const env = {
   MONITOR_TOKEN: "synthetic-read-only-monitor-token",
   NAME_TEMPLATE: "{FLAG}{ROUTE}|{OPERATOR} {SEQ}{VARIANT}",
   FRESHNESS_HOURS: "36",
-  EXPORT_TTL_HOURS: "24",
   GITHUB_REPOSITORY: "",
   GITHUB_DISPATCH_TOKEN: "",
   GITHUB_WORKFLOW_REF: "main",
@@ -133,7 +130,6 @@ test("Worker/Python/PostgreSQL round trip", async (t) => {
         ).status,
         400,
       );
-      assert.throws(() => nameFor("{constructor}", {}));
     },
   );
   let sourceId, nodeId;
@@ -160,36 +156,12 @@ test("Worker/Python/PostgreSQL round trip", async (t) => {
       py(`import json,os
 from app.database.session import make_engine,session_factory
 from app.ingestion.service import AssetService
-from app.security.crypto import Cipher
 from uuid import UUID
 s=AssetService(session_factory(make_engine(os.environ['DATABASE_URL'])),b'H'*32)
 print(json.dumps(s.sync_source(UUID('${sourceId}')),default=str))`),
     );
     assert.equal(result.status, "SUCCESS");
     nodeId = (await (await request("/api/nodes")).json()).items[0].id;
-  });
-  await t.test("manual classification is authenticated, visible and reversible", async () => {
-    const path = `/api/nodes/${nodeId}/classification`;
-    const data = { group: "AIRPORT", note: "Known synthetic subscription" };
-    assert.equal((await request(path, { method: "PATCH", data, authenticated: false })).status, 401);
-    const saved = await request(path, { method: "PATCH", data });
-    assert.equal(saved.status, 200);
-    assert.equal((await saved.json()).status, "UPDATED");
-    const again = await request(path, { method: "PATCH", data });
-    assert.equal((await again.json()).status, "UNCHANGED");
-    const node = await (await request(`/api/nodes/${nodeId}`)).json();
-    assert.equal(node.classification_basis, "MANUAL");
-    assert.equal(node.classification.node_group, "AIRPORT");
-    assert.equal(node.classification.classification_note, data.note);
-    assert.ok(node.classification.classification_updated_at);
-    const compact = await (await request("/api/nodes?view=dashboard&node_group=AIRPORT")).json();
-    assert.equal(compact.items[0][compact.fields.indexOf("classification_basis")], "MANUAL");
-    const invalid = await request(path, { method: "PATCH", data: {group: "AIRPORT", note: "https://fixture.invalid/"} });
-    assert.equal(invalid.status, 400);
-    assert.equal((await invalid.json()).error_code, "INVALID_NODE_CLASSIFICATION");
-    const cleared = await request(path, { method: "PATCH", data: { group: null } });
-    assert.equal(cleared.status, 200);
-    assert.equal((await (await request(`/api/nodes/${nodeId}`)).json()).classification_basis, "UNCONFIRMED");
   });
   await t.test(
     "imports, edits and per-source sync only record requests; sync and tests start explicitly",
@@ -362,7 +334,6 @@ print(json.dumps(s.sync_source(UUID('${sourceId}')),default=str))`),
 from app.config import Settings
 from app.database.session import make_engine,session_factory
 from app.ingestion.service import AssetService
-from app.security.crypto import Cipher
 from app.scans import ScanService
 from app.checker.health import Observation
 s=AssetService(session_factory(make_engine(os.environ['DATABASE_URL'])),b'H'*32)
@@ -535,7 +506,6 @@ fill_missing(session_factory(make_engine(os.environ['DATABASE_URL'])))`);
 from uuid import UUID
 from app.database.models import ExportArtifact
 from app.database.session import make_engine,session_factory
-from app.security.crypto import Cipher
 with session_factory(make_engine(os.environ['DATABASE_URL']))() as s:
  a=s.get(ExportArtifact,UUID('${artifact.id}'))
  assert b'proxies:' in bytes(a.payload_data)
@@ -551,24 +521,12 @@ with session_factory(make_engine(os.environ['DATABASE_URL']))() as s:
   );
 });
 
-test("AES envelope authenticates record context", async () => {
-  const cipher = new Cipher(env.ENCRYPTION_KEY_B64, "test-v1"),
-    a = await cipher.encrypt("synthetic-private", "sources:one:payload"),
-    b = await cipher.encrypt("synthetic-private", "sources:one:payload");
-  assert.notDeepEqual(a, b);
-  assert.equal(
-    await cipher.decrypt(a, "sources:one:payload"),
-    "synthetic-private",
-  );
-  await assert.rejects(cipher.decrypt(a, "sources:other:payload"));
-});
-
-test("six-protocol Python and Worker conversion parity", () => {
+test("stored share links named by the Worker equal the subscription links", () => {
   const vectors = JSON.parse(
     py(`import json,copy,base64
 from pathlib import Path
 from app.parsers import parse_document,parse_password_uri,parse_shadowsocks
-from app.conversion import to_mihomo,to_singbox,to_uri
+from app.conversion import to_uri
 from app.domain import AssetError
 from app.share_links import relaxed,share_uri
 nodes=[n.identity for n in parse_document(Path('tests/fixtures/protocols_all.txt').read_bytes()).nodes]
@@ -580,7 +538,7 @@ grpc=copy.deepcopy(nodes[1]);grpc['transport']='grpc';grpc['transport_options']=
 bandwidth=copy.deepcopy(nodes[3]);bandwidth['protocol_options'].update(up_mbps=10,down_mbps=20,hop_seconds=30);nodes.append(bandwidth)
 vectors=[]
 for d in nodes:
- v={'identity':d,'mihomo':to_mihomo(d,'synthetic-vector'),'singbox':to_singbox(d,'synthetic-vector')}
+ v={}
  try:v['uri']=to_uri(d,'synthetic-vector')
  except AssetError:v['uri']=None
  share,_,omitted=share_uri(d)
@@ -590,18 +548,6 @@ for d in nodes:
 print(json.dumps(vectors))`),
   );
   for (const vector of vectors) {
-    const item = {
-      identity: vector.identity,
-      node: { id: "synthetic", short_id: "N000001", name: "synthetic-vector" },
-    };
-    assert.deepEqual(
-      YAML.parse(render("mihomo", [item])).proxies[0],
-      vector.mihomo,
-    );
-    assert.deepEqual(
-      JSON.parse(render("singbox", [item])).outbounds[0],
-      vector.singbox,
-    );
     // Stored share links (no name) plus the Worker's name equal Python's named URI.
     // Strictly convertible nodes share exactly the subscription URI.
     if (vector.uri !== null) assert.equal(vector.share_expected, vector.uri);
@@ -617,28 +563,6 @@ print(json.dumps(vectors))`),
         withName(vector.share, "synthetic-vector"),
         vector.share_expected,
       );
-    if (vector.uri === null)
-      assert.throws(() => render("uri", [item]), /RUNTIME_UNSUPPORTED/);
-    else {
-      const encoded = Buffer.from(render("uri", [item])).toString("base64");
-      const parsed = JSON.parse(
-        py(`import json,base64
-from app.parsers import parse_document
-r=parse_document(base64.b64decode('${encoded}'));assert r.complete
-print(json.dumps(r.nodes[0].identity))`),
-      );
-      assert.deepEqual(parsed, vector.identity);
-    }
-    for (const format of ["mihomo", "singbox", "uri"]) {
-      const bad = {
-        ...item,
-        identity: {
-          ...vector.identity,
-          extensions: { unknown: { secret: "synthetic" } },
-        },
-      };
-      assert.throws(() => render(format, [bad]), /RUNTIME_UNSUPPORTED/);
-    }
   }
 });
 
@@ -658,7 +582,6 @@ from uuid import UUID
 from app.database.session import make_engine,session_factory
 from app.ingestion.service import AssetService
 from app.config import Settings
-from app.security.crypto import Cipher
 from app.scans import ScanService
 from app.checker.health import Observation
 assets=AssetService(session_factory(make_engine(os.environ['DATABASE_URL'])),b'H'*32)
@@ -756,9 +679,6 @@ print(json.dumps(Usage(session_factory(make_engine(os.environ['DATABASE_URL'])))
   assert.equal(value.runner_minutes, expected.runner_minutes);
   assert.equal(value.database_growth_bytes, expected.database_growth_bytes);
   assert.ok(value.totals.subscription_downloads > 0);
-  const overview = await (await request("/api/overview")).json();
-  assert.equal(overview.latest_completed_scan.kind, "DAILY");
-  assert.ok(overview.latest_scan.shards);
   const attention = await (await request("/api/overview/attention")).json();
   assert.ok(Array.isArray(attention.airports) && Array.isArray(attention.substores));
   assert.equal(typeof attention.has_exports, "boolean");
@@ -784,7 +704,6 @@ test("HTTP Sub-Store URL passes Worker encryption and Python aggregate import", 
     py(`import json,os
 from app.database.session import make_engine,session_factory
 from app.ingestion.service import AssetService
-from app.security.crypto import Cipher
 from uuid import UUID
 class Fetcher:
  def fetch(self,url):
@@ -820,7 +739,7 @@ print(json.dumps({'parent':parent,'child':assets.sync_source(child['id'])},defau
   assert.equal(removed.changed, 2);
 });
 
-test("shared SQL filtering, Runner summaries, reference policy and annotations agree across runtimes", async () => {
+test("shared SQL filtering and sorting drive both the list and exports", async () => {
   const response = await request("/api/sources", {
     method: "POST",
     data: {
@@ -838,7 +757,6 @@ from datetime import timedelta
 from uuid import UUID
 from app.database.session import make_engine,session_factory
 from app.ingestion.service import AssetService
-from app.security.crypto import Cipher
 from app.scans import ScanService,now
 from app.config import Settings
 from app.checker.health import Observation
@@ -862,78 +780,6 @@ for i in range(3):
     first.items.map((n) => n.http_p95_ms),
     [50, 10],
   );
-  assert.ok(
-    first.items.every(
-      (n) =>
-        n.grade === "P2" &&
-        n.sample_count === 3 &&
-        n.mainland_reachability === "UNKNOWN",
-    ),
-  );
-  const policy = await (await request("/api/quality-policy")).json();
-  const saved = await request("/api/quality-policy", {
-    method: "PUT",
-    data: {
-      expected_version: policy.version,
-      policy: { preferred_entry_countries: ["SG"] },
-    },
-  });
-  assert.equal(saved.status, 200);
-  const updated = await saved.json();
-  assert.equal(updated.version, policy.version + 1);
-  const conflict = await request("/api/quality-policy", {
-    method: "PUT",
-    data: { expected_version: policy.version, policy: {} },
-  });
-  assert.equal(conflict.status, 409);
-  const ranked = await (
-    await request(`/api/nodes?source_id=${source.id}&grade=P1`)
-  ).json();
-  assert.equal(ranked.total, 2);
-  assert.ok(ranked.items.every((n) => n.confidence === "LOW"));
-  const nodeId = first.items[0].id;
-  const reference =
-    "https://reference.example/private?token=synthetic-evidence-secret";
-  const annotationResponse = await request(`/api/nodes/${nodeId}/annotations`, {
-    method: "PATCH",
-    data: {
-      tags: ["personal"],
-      line_claim: "IPLC",
-      evidence_level: "DOCUMENTED",
-      operators: ["CT"],
-      reference,
-    },
-  });
-  assert.equal(annotationResponse.status, 200);
-  assert.ok(
-    !(await annotationResponse.text()).includes("synthetic-evidence-secret"),
-  );
-  const decoded = JSON.parse(
-    py(`import json,os
-from uuid import UUID
-from app.quality import QualityService
-from app.database.session import make_engine,session_factory
-from app.ingestion.service import AssetService
-from app.security.crypto import Cipher
-assets=AssetService(session_factory(make_engine(os.environ['DATABASE_URL'])),b'H'*32)
-print(json.dumps(QualityService(assets).reveal_reference(UUID('${nodeId}'))))`),
-  );
-  assert.equal(decoded.reference, reference);
-  assert.equal(
-    (await (await request(`/api/nodes/${nodeId}`)).json()).line_type,
-    "UNKNOWN",
-  );
-  await request("/api/quality-policy", {
-    method: "PUT",
-    data: { expected_version: updated.version, policy: {} },
-  });
-  const scoped = await (
-    await request(
-      `/api/nodes?source_id=${source.id}&operator=CT&tags=personal&grade=P1`,
-    )
-  ).json();
-  assert.equal(scoped.total, 1);
-  assert.equal(scoped.items[0].confidence, "MEDIUM");
   for (const format of ["json", "csv", "mihomo", "singbox", "uri"]) {
     const artifactResponse = await request("/api/exports", {
       method: "POST",
@@ -941,9 +787,6 @@ print(json.dumps(QualityService(assets).reveal_reference(UUID('${nodeId}'))))`),
         format,
         filters: {
           source_id: source.id,
-          operator: "CT",
-          tags: ["personal"],
-          grade: "P1",
           sort: "http_p95_ms:asc",
           limit: 1,
         },
@@ -991,7 +834,6 @@ import os, sqlalchemy as sa
 from app.ingestion.service import AssetService
 from app.database.session import make_engine,session_factory
 from app.database.models import NodeSource,NodeCurrentStatus
-from app.security.crypto import Cipher
 e=make_engine(os.environ['DATABASE_URL']);s=session_factory(e)
 a=AssetService(s,b'H'*32);a.sync_source(UUID('${source.id}'))
 with s.begin() as db:

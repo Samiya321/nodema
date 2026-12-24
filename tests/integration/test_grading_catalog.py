@@ -11,10 +11,9 @@ from app.database.models import (
     NodeGrade,
 )
 from app.domain import AssetError
-from app.exports import ExportService
 from app.probes import planner, refresh, runner
-from app.probes.policy import GradingPolicyService
-from tests.integration.test_quality_catalog import seed
+from tests.integration.test_catalog import seed
+from tests.support import ExportClient, set_grading
 
 pytestmark = pytest.mark.integration
 PREFIX = "198.51.100"
@@ -60,7 +59,7 @@ def measure(service, port, *, rtt, received=16, vantages=("CN-CT", "CN-CU", "CN-
 def test_grades_are_computed_filtered_sorted_and_explained(
     service, monitor_settings, fixture_bytes
 ):
-    _, catalog, _ = seed(service, monitor_settings, fixture_bytes)
+    _, catalog = seed(service, monitor_settings, fixture_bytes)
     port = target(service)
     # Two days of checks only: not enough history yet.
     with service.sessions.begin() as session:
@@ -176,7 +175,7 @@ def test_grades_are_computed_filtered_sorted_and_explained(
         )
 
     # A subscription filtering by grade is rebuilt when grades change.
-    exports = ExportService(service, monitor_settings)
+    exports = ExportClient(service, monitor_settings)
     profile = exports.create(
         "uri",
         {
@@ -262,7 +261,7 @@ def test_refresh_uses_runner_observation_clock_for_inclusive_cutoff(
 def test_measurement_cursor_survives_ties_and_ambiguous_dns_has_no_target(
     service, monitor_settings, fixture_bytes
 ):
-    _, catalog, _ = seed(service, monitor_settings, fixture_bytes)
+    _, catalog = seed(service, monitor_settings, fixture_bytes)
     node = catalog.nodes()["items"][0]
     measure(service, target(service), rtt=25)
     with service.sessions.begin() as session:
@@ -296,14 +295,14 @@ def test_opt_in_preview_agrees_with_built_members_and_preserves_legacy_order(
 ):
     from app.export_render import render_snapshot
 
-    _, catalog, _ = seed(service, monitor_settings, fixture_bytes, days=5)
+    _, catalog = seed(service, monitor_settings, fixture_bytes, days=5)
     with service.sessions.begin() as session:
         session.execute(
             sa.text("""UPDATE test_results r SET udp_status='SUCCESS',echo_source='echo.example',
           checked_at=(s.scan_date+time '00:01') AT TIME ZONE 'Asia/Shanghai'
           FROM scan_runs s WHERE s.id=r.scan_run_id""")
         )
-    exports = ExportService(service, monitor_settings)
+    exports = ExportClient(service, monitor_settings)
     base = {"sort": "quality_grade:asc,short_id:desc", "limit": 2}
     regular = exports.create("json", base, build=True)
     for view in (*planner.CARRIERS, "CN", "HK", "SG", "GB"):
@@ -341,7 +340,7 @@ def test_opt_in_preview_agrees_with_built_members_and_preserves_legacy_order(
 def test_only_current_http_can_match_a_current_duration_filter(
     service, monitor_settings, fixture_bytes
 ):
-    _, catalog, _ = seed(service, monitor_settings, fixture_bytes, days=1)
+    _, catalog = seed(service, monitor_settings, fixture_bytes, days=1)
     node = catalog.nodes()["items"][0]
     with service.sessions.begin() as session:
         session.execute(
@@ -364,7 +363,7 @@ def test_existing_catalog_order_and_members_survive_evidence_migration(
 
     seed(service, monitor_settings, fixture_bytes)
     refresh.refresh(service.sessions, monitor_settings)
-    exports = ExportService(service, monitor_settings)
+    exports = ExportClient(service, monitor_settings)
     profile = exports.create("json", {"sort": "quality_grade:asc", "limit": 1}, build=True)
     with db_engine.begin() as connection:
         migration_config.attributes["connection"] = connection
@@ -413,22 +412,10 @@ def test_existing_catalog_order_and_members_survive_evidence_migration(
         )
 
 
-def test_grading_policy_versions_and_validation(service):
-    policies = GradingPolicyService(service.sessions)
-    original = policies.get()
-    assert original["version"] == 1 and original["policy"]["default_vantage"] == "CN"
-    updated = policies.set({"default_vantage": "CN-CT"}, expected_version=1)
-    assert updated["version"] == 2 and updated["policy"]["default_vantage"] == "CN-CT"
-    with pytest.raises(AssetError, match="GRADING_POLICY_CONFLICT"):
-        policies.set({}, expected_version=1)
-    with pytest.raises(AssetError, match="INVALID_GRADING_POLICY"):
-        policies.set({"min_probes": 9})
-
-
 def test_observations_distinguish_daily_status_and_exit_rotation(
     service, monitor_settings, fixture_bytes
 ):
-    _, catalog, _ = seed(service, monitor_settings, fixture_bytes, days=5)
+    _, catalog = seed(service, monitor_settings, fixture_bytes, days=5)
     first, second = catalog.nodes()["items"]
     with service.sessions.begin() as session:
         session.execute(
@@ -473,7 +460,7 @@ def test_refresh_is_due_for_new_vantages_and_saved_rules(service, monitor_settin
     with service.sessions.begin() as session:
         session.execute(sa.delete(NodeGrade).where(NodeGrade.vantage == "GB"))
     assert refresh.refresh(service.sessions, monitor_settings, if_due=True)["rows"] == 14
-    GradingPolicyService(service.sessions).set({"min_checked_days": 4})
+    set_grading(service.sessions, {"min_checked_days": 4})
     result = refresh.refresh(service.sessions, monitor_settings, if_due=True)
     assert result["grades"] == {"PENDING": 2}
 
@@ -608,7 +595,7 @@ def test_probe_round_plans_measures_and_records_counts(service, monitor_settings
     ]
     assert evening.requests and all(len(r["locations"]) == 3 for r in evening.requests)
     assert runner.cleanup(service.sessions, days=14) == 0
-    GradingPolicyService(service.sessions).set({"probe_enabled": False})
+    set_grading(service.sessions, {"probe_enabled": False})
     assert (
         runner.run(service.sessions, monitor_settings, client=FakeClient())["status"] == "DISABLED"
     )
@@ -633,7 +620,7 @@ def test_probe_round_does_not_send_database_host_to_globalping(
 def test_cloudflare_landings_are_neither_measured_nor_graded(
     service, monitor_settings, fixture_bytes
 ):
-    _, catalog, _ = seed(service, monitor_settings, fixture_bytes)
+    _, catalog = seed(service, monitor_settings, fixture_bytes)
     excluded, kept = sorted(n["id"] for n in catalog.nodes()["items"])
     with service.sessions.begin() as session:
         session.execute(
@@ -680,7 +667,7 @@ def test_overseas_measurement_falls_back_to_any_probe(service, monitor_settings,
 def test_service_rejection_is_remembered_without_marking_nodes_down(
     service, monitor_settings, fixture_bytes
 ):
-    _, catalog, _ = seed(service, monitor_settings, fixture_bytes)
+    _, catalog = seed(service, monitor_settings, fixture_bytes)
     before = catalog.page()["items"]
 
     class Rejected(FakeClient):

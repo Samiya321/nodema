@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { token } from "./crypto.js";
+import { token } from "./security.js";
 
 const COOKIE_NAME = "__Host-nodema_session";
 const LIFETIME = 8 * 60 * 60;

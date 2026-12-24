@@ -9,6 +9,7 @@
     "build": "vite build",
     "preview": "vite preview --port 8788",
     "types": "wrangler types",
+    "prepare": "npm run types",
     "check": "tsc --noEmit -p tsconfig.functions.json && tsc --noEmit -p tsconfig.app.json",
     "test": "vitest run",
     "deploy": "npm run build && wrangler pages deploy dist"

@@ -7,10 +7,10 @@ from uuid import UUID
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 
-from app.database.models import NamingRevision, NamingRule, NodeCurrentStatus, ScanRun, TestResult
+from app.database.models import NamingRevision, NamingRule, NodeCurrentStatus, TestResult
 from app.domain import AssetError
 from app.naming import render_name
-from app.scans import ScanService, now
+from app.scans import now
 
 FILTER_KEYS = {
     "id",
@@ -90,21 +90,6 @@ BOOLEAN_KEYS = (
 )
 
 
-def filters_from_params(params):
-    if set(params) - FILTER_KEYS - {"offset", "limit", "sort", "view"}:
-        raise AssetError("INVALID_NODE_QUERY")
-    result = {k: v for k, v in params.items() if k in FILTER_KEYS and v != ""}
-    for key in BOOLEAN_KEYS:
-        if key in result:
-            if result[key] not in ("true", "false"):
-                raise AssetError("INVALID_NODE_QUERY")
-            result[key] = result[key] == "true"
-    for key in ("tags", "quality_buckets"):
-        if key in result:
-            result[key] = [item.strip() for item in result[key].split(",") if item.strip()]
-    return result
-
-
 class Catalog:
     def __init__(self, assets, settings):
         self.assets, self.settings, self.sessions = assets, settings, assets.sessions
@@ -113,60 +98,6 @@ class Catalog:
         with self.sessions() as session:
             rule = session.get(NamingRule, 1)
             return rule.template if rule else self.settings.name_template
-
-    def source_directory(self):
-        initial = self.assets.list_sources()
-        with self.sessions() as session:
-            stats = {
-                row["id"]: dict(row)
-                for row in session.execute(
-                    sa.text(
-                        "SELECT s.id,nodema_source_label(s)->>'url_host' AS url_host,"
-                        " nodema_source_effective_kind(s) AS effective_kind,"
-                        " nodema_source_next_attempt(s) AS next_attempt, c.*"
-                        " FROM sources s CROSS JOIN LATERAL nodema_source_counts(s,:fresh) c"
-                        " WHERE s.deleted_at IS NULL"
-                    ),
-                    {"fresh": self.settings.freshness_hours},
-                ).mappings()
-            }
-        return [{**row, **stats[row["id"]]} for row in initial if row["id"] in stats]
-
-    def source_lineage(self, source_id, relation="present", offset=0, limit=50):
-        if relation not in {"history", "present", "current", "stale", "children", "references"}:
-            raise AssetError("INVALID_NODE_QUERY")
-        if not 0 <= offset <= 2147483647 or not 1 <= limit <= 100:
-            raise AssetError("INVALID_PAGINATION")
-        with self.sessions() as session:
-            args = dict(
-                id=source_id,
-                relation=relation,
-                off=offset,
-                lim=limit,
-                fresh=self.settings.freshness_hours,
-                tpl=self.settings.name_template,
-            )
-            detail = session.scalar(
-                sa.text("SELECT nodema_source_lineage(:id,:fresh,:tpl,:relation,:off,:lim)"),
-                args,
-            )
-            if detail is None:
-                raise AssetError("SOURCE_NOT_FOUND")
-            return detail
-
-    def naming(self):
-        with self.sessions() as session:
-            return {
-                "template": self.template(),
-                "history": [
-                    {"id": row.id, "template": row.template, "created_at": row.created_at}
-                    for row in session.scalars(
-                        sa.select(NamingRevision)
-                        .order_by(NamingRevision.created_at.desc())
-                        .limit(50)
-                    )
-                ],
-            }
 
     def set_template(self, template):
         render_name("N000001", "vless", "tcp", "tls", template)
@@ -337,44 +268,3 @@ class Catalog:
                 )
             ]
         return node
-
-    def overview(self, *, include_scans=True):
-        with self.sessions() as session:
-            aggregate = session.scalar(
-                sa.text("""
-                WITH data AS (SELECT status,eligible,exit_country,node_group
-                  FROM nodema_catalog(:fresh,:tpl,'GENERAL'))
-                SELECT jsonb_build_object('total',(SELECT count(*) FROM data),
-                  'eligible',(SELECT count(*) FROM data WHERE eligible),
-                  'groups',coalesce((SELECT jsonb_object_agg(node_group,jsonb_build_object(
-                    'total',total,'eligible',eligible,'statuses',statuses))
-                    FROM (SELECT node_group,sum(n) total,sum(e) eligible,
-                      jsonb_object_agg(status,n) statuses
-                      FROM (SELECT node_group,status,count(*) n,
-                        count(*) FILTER(WHERE eligible) e
-                        FROM data GROUP BY 1,2) s GROUP BY node_group) g),'{}'),
-                  'statuses',coalesce((SELECT jsonb_object_agg(status,n) FROM
-                    (SELECT status,count(*) n FROM data GROUP BY status) s),'{}'),
-                  'countries',coalesce((SELECT jsonb_object_agg(country,n) FROM
-                    (SELECT coalesce(exit_country,'UNK') country,count(*) n
-                      FROM data WHERE status IN ('UP','DEGRADED') GROUP BY 1) s),'{}'))
-            """),
-                {"fresh": self.settings.freshness_hours, "tpl": self.template()},
-            )
-        if not include_scans:
-            return aggregate
-        runs = ScanService(self.assets, self.settings).list()
-        latest = ScanService(self.assets, self.settings).get(runs[0]["id"]) if runs else None
-        with self.sessions() as session:
-            completed = session.scalar(
-                sa.select(ScanRun)
-                .where(ScanRun.kind == "DAILY", ScanRun.status == "COMPLETED")
-                .order_by(ScanRun.finished_at.desc())
-                .limit(1)
-            )
-            last_complete = ScanService._run_dto(completed) if completed else None
-        return {
-            **aggregate,
-            "latest_scan": latest,
-            "latest_completed_scan": last_complete,
-        }

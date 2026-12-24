@@ -4,9 +4,7 @@ from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
-from fastapi.testclient import TestClient
 
-from app.api import create_app
 from app.catalog import Catalog
 from app.checker.health import Observation
 from app.database.models import (
@@ -19,8 +17,8 @@ from app.database.models import (
 )
 from app.database.models import TestResult as Result
 from app.domain import AssetError, SourceType
-from app.exports import ExportService
 from app.scans import ScanService, now
+from tests.support import ExportClient
 
 pytestmark = pytest.mark.integration
 
@@ -155,7 +153,7 @@ def test_private_exports_freshness_revoke_and_no_internal_fields(
     service, monitor_settings, fixture_bytes, format
 ):
     complete(service, monitor_settings, fixture_bytes)
-    exports = ExportService(service, monitor_settings)
+    exports = ExportClient(service, monitor_settings)
     result = exports.create(format, build=True)
     assert result["node_count"] == 1
     payload, mime, suffix = exports.download(result["id"], result["token"])
@@ -185,55 +183,6 @@ def test_private_exports_freshness_revoke_and_no_internal_fields(
     exports.revoke(result["id"])
     with pytest.raises(AssetError):
         exports.download(result["id"], result["token"])
-
-
-def test_api_auth_redaction_management_and_export(service, monitor_settings, fixture_bytes):
-    client = TestClient(create_app(monitor_settings, assets=service))
-    assert client.get("/").status_code == 200
-    assert client.get("/api/health").json() == {"status": "ok"}
-    assert client.get("/api/sources").status_code == 401
-    headers = {"Authorization": "Bearer " + monitor_settings.admin_password.get_secret_value()}
-    raw = fixture_bytes("sample_vless.txt").decode()
-    response = client.post(
-        "/api/sources", headers=headers, json={"name": "demo", "type": "RAW_TEXT", "payload": raw}
-    )
-    assert response.status_code == 201, response.text
-    assert "vless://" not in response.text
-    source_id = response.json()["id"]
-    assert (
-        client.post(f"/api/sources/{source_id}/sync", headers=headers).json()["status"] == "SUCCESS"
-    )
-    node = client.get("/api/nodes", headers=headers).json()["items"][0]
-    assert client.get("/api/nodes/" + node["id"] + "/aliases").status_code == 401
-    assert client.get("/api/nodes/" + node["id"] + "/aliases", headers=headers).json()[0][
-        "aliases"
-    ] == ["Synthetic A"]
-    assert client.get("/api/nodes/" + node["id"], headers=headers).status_code == 200
-    assert (
-        client.patch(
-            "/api/nodes/" + node["id"], headers=headers, json={"enabled": False}
-        ).status_code
-        == 200
-    )
-    assert client.get("/api/nodes?offset=-1", headers=headers).status_code == 422
-    bad = client.post(
-        "/api/sources", headers=headers, json={"payload": "synthetic-auth-secret", "type": "bad"}
-    )
-    assert bad.status_code == 422 and "synthetic-auth-secret" not in bad.text
-    assert (
-        client.put(
-            "/api/naming-rules", headers=headers, json={"template": "{SHORT_ID} {PROTOCOL}"}
-        ).status_code
-        == 200
-    )
-    assert client.get("/api/naming-rules", headers=headers).json()["history"]
-    result = client.post("/api/exports", headers=headers, json={"format": "json"}).json()
-    assert client.get(f"/subscriptions/{result['id']}?token={result['token']}").status_code == 503
-    ExportService(service, monitor_settings).build_pending()
-    assert client.get(f"/subscriptions/{result['id']}?token={result['token']}").json() == []
-    assert client.delete("/api/exports/" + result["id"], headers=headers).status_code == 200
-    assert client.get(f"/subscriptions/{result['id']}?token={result['token']}").status_code == 404
-    assert client.delete("/api/sources/" + source_id, headers=headers).status_code == 200
 
 
 def test_catalog_geography_naming_and_retention(service, monitor_settings, fixture_bytes):
@@ -289,7 +238,7 @@ def test_empty_daily_then_import_creates_immutable_supplement(
     scans.finalize(supplement["id"])
     assert scans.get(empty["id"])["node_count"] == 0
     assert scans.create()["id"] == supplement["id"]
-    assert ExportService(service, monitor_settings).create("uri", build=True)["node_count"] == 1
+    assert ExportClient(service, monitor_settings).create("uri", build=True)["node_count"] == 1
 
 
 def test_same_day_completed_daily_only_tests_new_nodes(service, monitor_settings, fixture_bytes):
@@ -308,7 +257,7 @@ def test_same_day_completed_daily_only_tests_new_nodes(service, monitor_settings
     with service.sessions() as session:
         assert len(session.scalars(sa.select(NodeCurrentStatus)).all()) == 2
         assert all(s.scheduled_count == 1 for s in session.scalars(sa.select(NodeDailyStats)))
-    assert ExportService(service, monitor_settings).create("mihomo", build=True)["node_count"] == 2
+    assert ExportClient(service, monitor_settings).create("mihomo", build=True)["node_count"] == 2
 
 
 def test_concurrent_supplement_creation_reserves_each_node_once(
@@ -375,7 +324,7 @@ def test_workflow_plan_resumes_failed_run_and_checks_new_import(
     )
     assert result.exit_code == 0, result.output
     assert len(checker.calls) == 2
-    assert ExportService(service, monitor_settings).create("uri", build=True)["node_count"] == 2
+    assert ExportClient(service, monitor_settings).create("uri", build=True)["node_count"] == 2
     assert scans.plan()["workers"] == []
 
 
@@ -452,7 +401,7 @@ def test_upgrade_existing_monitoring_database_preserves_assets_and_history(
     assert service.list_nodes()[0]["id"] == node_id
     assert scans.get(daily["id"])["kind"] == "DAILY"
     assert scans.get(daily["id"])["status"] == "COMPLETED"
-    assert ExportService(service, monitor_settings).create("uri", build=True)["node_count"] == 1
+    assert ExportClient(service, monitor_settings).create("uri", build=True)["node_count"] == 1
 
 
 def test_finalizer_failure_does_not_hide_other_complete_batches(

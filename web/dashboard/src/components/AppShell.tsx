@@ -16,7 +16,7 @@ import {
   SlidersHorizontal,
   Sun,
 } from "lucide-react";
-import { KIND_LABEL, formatAgo, formatDate } from "../lib/format";
+import { KIND_LABEL, formatAgo } from "../lib/format";
 import type { PageName } from "../lib/router";
 import { useApp, type ThemeMode } from "../state/AppContext";
 import { MeterBar } from "./ui";
@@ -86,9 +86,6 @@ function PipelineBar() {
   const hasActiveRun =
     requested.length > 0 || activeScans.some((r) => RUNNING.has(r.status));
 
-  const transfer = pipeline?.neon_transfer;
-  const transferRatio = transfer && transfer.limit ? transfer.used / transfer.limit : null;
-
   return (
     <header className="topbar" aria-label="同步与检测控制条">
       <div className="topbar-status">
@@ -134,16 +131,6 @@ function PipelineBar() {
                 </a>
               )}
             </div>
-
-            {transferRatio !== null && transferRatio >= 0.7 && transfer && (
-              <a
-                href="#/ops?tab=usage"
-                className={`status-pill ${transferRatio >= 0.9 ? "pill-bad" : "pill-warn"}`}
-                title={`${(transfer.used / 1e9).toFixed(2)} / ${(transfer.limit / 1e9).toFixed(2)} GB${transfer.period_end ? "，" + formatDate(transfer.period_end) + " 重置" : ""}`}
-              >
-                数据库流量 {Math.round(transferRatio * 100)}%
-              </a>
-            )}
 
             {(requested.length > 0 || activeScans.length > 0) && (
               <span className="topbar-sep" aria-hidden="true" />

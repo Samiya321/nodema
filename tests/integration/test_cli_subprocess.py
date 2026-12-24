@@ -83,33 +83,8 @@ def test_cli_subprocess_flow(db_engine, tmp_path):
     assert len(cli("source", "list", "--include-deleted")) == 3
     assert len(cli("source", "list")) == 2
     assert len(cli("naming", "preview")) == 1
-    policy = cli("quality", "show")
-    policy_file = tmp_path / "quality.json"
-    policy_file.write_text(json.dumps({"min_samples": 1, "preferred_entry_countries": ["SG"]}))
-    saved = cli(
-        "quality",
-        "apply",
-        "--input-file",
-        str(policy_file),
-        "--expected-version",
-        str(policy["version"]),
-    )
-    assert saved["version"] == policy["version"] + 1
-    annotation_file = tmp_path / "annotation.json"
-    annotation_file.write_text(
-        json.dumps(
-            {
-                "tags": ["synthetic-cli"],
-                "line_claim": "IEPL",
-                "evidence_level": "DOCUMENTED",
-                "reference": "https://evidence.example/synthetic",
-            }
-        )
-    )
-    annotated = cli("quality", "annotate", node_id, "--input-file", str(annotation_file))
-    assert annotated["has_evidence"] and "reference" not in annotated
     filters_file = tmp_path / "filters.json"
-    filters_file.write_text(json.dumps({"tags": ["synthetic-cli"], "protocol": "vless"}))
+    filters_file.write_text(json.dumps({"protocol": "vless"}))
     filtered = cli(
         "node",
         "list",

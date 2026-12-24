@@ -7,8 +7,8 @@ from app.database.recovery import sqlstate
 from app.domain import SourceType
 from app.probes import refresh
 from app.scans import ScanService
+from tests.integration.test_catalog import seed
 from tests.integration.test_monitoring import Checker, imported
-from tests.integration.test_quality_catalog import seed
 
 
 def interrupt_once(engine, pattern):

@@ -11,7 +11,6 @@ from app.checker.health import Observation
 from app.database.models import Node, NodeCurrentStatus, NodeDailyStats, RunnerNodeSummary, ScanItem
 from app.database.models import TestResult as Result
 from app.domain import SourceType
-from app.quality import QualityService
 from app.scans import ScanService
 from app.usage import Usage
 
@@ -245,7 +244,8 @@ def test_runner_statistics_use_final_full_outcomes_same_probe_and_window(service
             .where(Result.scan_run_id == oldest.scan_run_id)
             .values(checked_at=datetime.now(UTC) - timedelta(days=8))
         )
-    QualityService(service).refresh_metrics()
+    with service.sessions.begin() as session:
+        session.execute(sa.text("SELECT nodema_refresh_runner_summaries(array_agg(id)) FROM nodes"))
     with service.sessions() as session:
         summary = session.scalars(
             sa.select(RunnerNodeSummary).where(RunnerNodeSummary.probe_key == PROBE)

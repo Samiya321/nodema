@@ -7,14 +7,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
-from fastapi.testclient import TestClient
 
-from app.api import create_app
-from app.catalog import Catalog
 from app.checker.health import Observation
 from app.database.models import Provider, Source
 from app.domain import AssetError, SourceType
 from app.scans import ScanService
+from tests.support import CatalogReader
 
 pytestmark = pytest.mark.integration
 API = "http://store.example:3000/api/subs"
@@ -203,7 +201,7 @@ def test_direct_import_is_not_duplicated_by_index(service, monitor_settings):
     parent = api_source(service, fetcher)
     assert service.sync_source(parent)["children"]["shared"] == 1
     assert children(service, parent) == []
-    catalog = Catalog(service, monitor_settings)
+    catalog = CatalogReader(service, monitor_settings)
     detail = catalog.source_lineage(direct)
     ref = detail["references"][0]
     assert [item["id"] for item in detail["chain"]] == [str(direct)]
@@ -269,7 +267,7 @@ def test_expired_or_exhausted_airport_is_not_tested(service, headers):
     assert not service.list_nodes()[0]["eligible"]
 
 
-def test_removed_airport_history_and_manual_correction(service, monitor_settings):
+def test_removed_airport_history_stays_an_airport_node(service, monitor_settings):
     first, _ = airport_source(service, airport_headers())
     second = service.create_source(
         name="Other subscription", source_type=SourceType.RAW_TEXT, payload=URI, kind="AIRPORT"
@@ -279,7 +277,7 @@ def test_removed_airport_history_and_manual_correction(service, monitor_settings
     )
     sync_all(service)
     node_id = service.list_nodes()[0]["id"]
-    catalog = Catalog(service, monitor_settings)
+    catalog = CatalogReader(service, monitor_settings)
     assert catalog.node(node_id)["classification_basis"] == "AIRPORT_SOURCE"
 
     service.fetcher.remote = AssetError("SOURCE_FETCH_FAILED")
@@ -305,20 +303,6 @@ def test_removed_airport_history_and_manual_correction(service, monitor_settings
         )["node_count"]
         == 0
     )
-
-    client = TestClient(create_app(monitor_settings, assets=service))
-    headers = {"Authorization": "Bearer " + monitor_settings.admin_password.get_secret_value()}
-    path = f"/api/nodes/{node_id}/classification"
-    response = client.patch(
-        path, headers=headers, json={"group": "SELF_HOSTED", "note": "Operator verified"}
-    )
-    assert response.json() == {"status": "UPDATED"}
-    detail = client.get(f"/api/nodes/{node_id}", headers=headers).json()
-    assert detail["eligible"] and detail["node_group"] == "SELF_HOSTED"
-    assert detail["classification"]["classification_note"] == "Operator verified"
-    assert detail["classification"]["classification_updated_at"]
-    assert client.patch(path, headers=headers, json={"group": None}).status_code == 200
-    assert not catalog.node(node_id)["eligible"]
 
 
 def test_scan_scope_separates_airport_and_self_hosted(service, monitor_settings):

@@ -372,7 +372,7 @@ def _row(node, vantage, result, available, checked, route, route_at, evidence) -
 
 
 def due(last: datetime | None, now: datetime, policy: dict) -> bool:
-    """Hourly probe rounds only recompute when it matters (Neon transfer budget): no
+    """Hourly probe rounds only recompute when it matters: no
     grades yet, the last recompute is over 12 hours old, or the evening peak window
     has ended since the last recompute."""
     if last is None or now - last > timedelta(hours=12):

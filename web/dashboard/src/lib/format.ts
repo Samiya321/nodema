@@ -64,16 +64,12 @@ export const CLASSIFICATION_REASONS: Record<string, string> = {
   HISTORICAL_AIRPORT: "机场来源的旧关联仍可追溯，当前已没有机场订阅包含此节点。",
   SHARED_CREDENTIAL: "同一凭据达到多入口或单入口多地区的分组门槛，现按机场组检测。",
   UNCONFIRMED: "目前缺少可确认归属的来源证据，暂按自建组检测。",
-  MANUAL: "使用管理员为此节点确认的归属。",
 };
 
 export function classificationLabel(node: {
   classification_basis?: string | null;
   node_group: string;
 }): string {
-  if (node.classification_basis === "MANUAL") {
-    return "已确认" + (KIND_LABEL[node.node_group] || node.node_group);
-  }
   return (
     (node.classification_basis ? CLASSIFICATION_LABELS[node.classification_basis] : undefined) ||
     KIND_LABEL[node.node_group] ||
@@ -145,10 +141,6 @@ export function formatBytes(value?: number | null): string {
     i++;
   }
   return (i ? n.toFixed(n >= 100 ? 0 : 1) : String(n)) + " " + units[i];
-}
-
-export function formatGB(value: number): string {
-  return (value / 1e9).toFixed(2) + " GB";
 }
 
 export function formatPercent(value?: number | null, digits = 1): string {

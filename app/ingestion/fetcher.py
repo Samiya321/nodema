@@ -18,6 +18,7 @@ from app.domain import AssetError
 # Panels commonly send subscription-userinfo (and a Clash/Mihomo document, which is
 # parsed like any other format) only to client-like user agents.
 DEFAULT_USER_AGENT = "clash.meta"
+MAX_URL_BYTES = 8192
 
 
 def public_ip(value: str) -> bool:
@@ -78,6 +79,19 @@ def validate_url(value: str, *, allow_http=False) -> str:
         )
     except (ValueError, UnicodeError, TypeError):
         raise AssetError("UNSAFE_SUBSCRIPTION_URL") from None
+
+
+def subscription_url(value):
+    """The stored spelling of a subscription link: no default port, bounded length."""
+    value = value.strip()
+    if len(value.encode()) > MAX_URL_BYTES:
+        raise AssetError("SUBSCRIPTION_URL_TOO_LONG")
+    url = validate_url(value, allow_http=True)
+    parsed = urlsplit(url)
+    if (parsed.scheme, parsed.port) in (("https", 443), ("http", 80)):
+        host = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
+        url = parsed._replace(netloc=host).geturl()
+    return url
 
 
 def _remaining(deadline, limit=None):

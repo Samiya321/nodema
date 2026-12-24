@@ -7,9 +7,9 @@ from alembic import command
 from app.checker.health import Observation
 from app.database.models import Node, NodeCurrentStatus, NodeSource
 from app.domain import PROTOCOLS, SourceType
-from app.exports import ExportService
 from app.parsers import parse_document
 from app.scans import ScanService
+from tests.support import ExportClient
 
 pytestmark = pytest.mark.integration
 
@@ -51,7 +51,7 @@ def test_all_protocols_import_dedupe_plaintext_scan_and_export(
     assert scans.finalize(run["id"])["status"] == "COMPLETED"
     with service.sessions() as session:
         assert len(session.scalars(sa.select(NodeCurrentStatus)).all()) == 6
-    exports = ExportService(service, monitor_settings)
+    exports = ExportClient(service, monitor_settings)
     for format in ("mihomo", "singbox", "uri", "json", "csv"):
         artifact = exports.create(format, build=True)
         assert artifact["node_count"] == 6

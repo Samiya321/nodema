@@ -1,13 +1,12 @@
 // Airports, Sub-Store indexes, ASN labels, run settings and explicit pipeline
 // triggers. Nothing here starts GitHub Actions implicitly: imports and edits only
 // persist a request; the user starts "sync" or "test" deliberately.
-import { SafeError } from "./crypto.js";
+import { SafeError } from "./security.js";
 
 type Row = Record<string, unknown>;
 type Rows = (sql: string, values?: unknown[], code?: string) => Promise<Row[]>;
 export type ManagementContext = {
   rows: Rows;
-  databaseProvider?: string;
   freshnessHours?: number;
   body: (request: Request, optional?: boolean) => Promise<Row>;
   json: (value: unknown, status?: number) => Response;
@@ -106,9 +105,6 @@ async function pipeline(rows: Rows, toolbar = false) {
         SELECT jsonb_object_agg(node_group,n) FROM (SELECT node_group,count(*) n FROM nodema_node_scope
         WHERE eligible GROUP BY node_group) g
       ) END AS testable,
-      -- Latest Neon transfer reading (needs a Neon API key in the usage job).
-      (SELECT jsonb_build_object('used',transfer_bytes,'limit',transfer_limit_bytes,'period_end',transfer_period_end)
-        FROM database_samples WHERE transfer_bytes IS NOT NULL ORDER BY taken_at DESC LIMIT 1) AS neon_transfer,
       coalesce((SELECT jsonb_agg(to_jsonb(a) ORDER BY a.started_at DESC) FROM (
         SELECT r.id,r.scan_date::text AS scan_date,r.kind,r.scope,r.status,r.node_count,r.started_at,
       (SELECT count(*)::int FROM scan_items i WHERE i.scan_run_id=r.id AND i.status='DONE') AS done
@@ -219,7 +215,6 @@ export async function handleManagement(
     return json(await rows("SELECT id,name FROM providers ORDER BY name,id"));
   if (path === "/api/pipeline" && method === "GET") {
     const state = await pipeline(rows, new URL(request.url).searchParams.get("view") === "toolbar");
-    if (ctx.databaseProvider === "self_hosted") state.neon_transfer = null;
     return json(state);
   }
   if (path === "/api/pipeline/sync" && method === "POST") {

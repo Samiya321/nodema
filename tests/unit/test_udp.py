@@ -138,39 +138,3 @@ def test_failing_sources_are_retried_weekly_not_daily():
     )  # worked recently
     assert not source_dormant({**base, "sync_requested_at": at}, at)  # user asked for a sync
     assert not source_dormant({**base, "last_sync_status": "SUCCESS"}, at)
-
-
-def test_neon_transfer_reading_and_failures_never_raise():
-    import io
-    import json
-    from contextlib import contextmanager
-    from types import SimpleNamespace
-
-    from pydantic import SecretStr
-
-    from app.usage import neon_transfer
-
-    settings = SimpleNamespace(
-        neon_api_key=SecretStr("synthetic-key"),
-        neon_project_id="synthetic-project",
-        neon_transfer_limit_bytes=5_000_000_000,
-    )
-    body = {
-        "project": {"data_transfer_bytes": 123, "consumption_period_end": "2026-12-01T00:00:00Z"}
-    }
-
-    @contextmanager
-    def ok(request, timeout):
-        assert request.get_header("Authorization") == "Bearer synthetic-key"
-        yield io.BytesIO(json.dumps(body).encode())
-
-    reading = neon_transfer(settings, opener=ok)
-    assert reading["transfer_bytes"] == 123 and reading["transfer_period_end"].month == 12
-
-    def broken(request, timeout):
-        raise OSError("down")
-
-    assert neon_transfer(settings, opener=broken) is None
-    assert (
-        neon_transfer(SimpleNamespace(**{**vars(settings), "neon_api_key": SecretStr("")})) is None
-    )

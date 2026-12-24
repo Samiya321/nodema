@@ -240,11 +240,6 @@ function ExportFormModal({
       const raw = (advValues[s.key] || "").trim();
       if (!raw) continue;
       if (PERCENT_KEYS.has(s.key)) f[s.key] = Number(raw) / 100;
-      else if (s.key === "tags")
-        f[s.key] = raw
-          .split(",")
-          .map((t) => t.trim())
-          .filter(Boolean);
       else if (BOOL_KEYS.has(s.key)) f[s.key] = raw === "true";
       else f[s.key] = raw;
     }

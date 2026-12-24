@@ -1,4 +1,4 @@
-import { SafeError, digest, equal, token } from "./crypto.js";
+import { SafeError, digest, equal, token } from "./security.js";
 import type { Rows, Row } from "./catalog.js";
 import { lineagePage } from "./lineage.js";
 

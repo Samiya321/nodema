@@ -17,8 +17,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.database.models import NodeSource, Provider, Source, SubstoreSourceReference
 from app.domain import AssetError, InputFormat, SourceType
-from app.ingestion.bulk import subscription_url
-from app.ingestion.fetcher import validate_url
+from app.ingestion.fetcher import subscription_url, validate_url
 
 MAX_DEPTH = 3
 

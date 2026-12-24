@@ -1,4 +1,4 @@
-import { SafeError } from "./crypto.js";
+import { SafeError } from "./security.js";
 
 export type Row = Record<string, unknown>;
 export type Rows = (
@@ -138,7 +138,7 @@ export async function catalogPage(
       ],
       "INVALID_NODE_QUERY",
     )
-  )[0].page as { total: number; items: import("./formats.js").PublicNode[] };
+  )[0].page as { total: number; items: Row[] };
 }
 
 // The compact list is passed through as PostgreSQL's JSON text: the Worker neither

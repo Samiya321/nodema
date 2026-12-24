@@ -6,7 +6,6 @@ import {
   Power,
   QrCode,
   RefreshCw,
-  Tag,
 } from "lucide-react";
 import { ApiError, api, invalidateReads, useApiQuery } from "../api/client";
 import {
@@ -14,7 +13,6 @@ import {
   EmptyState,
   ErrorState,
   GradeBadge,
-  Modal,
   RouteChip,
   SkeletonBlock,
   SourcePathCrumbs,
@@ -43,9 +41,7 @@ import {
 import type {
   NodeAccessData,
   NodeAliasRow,
-  NodeAnnotation,
   NodeDetail,
-  NodeGroup,
   NodeListItem,
   ObservationDay,
   Vantage,
@@ -369,17 +365,6 @@ export function NodeDetailPage({ params }: { params: URLSearchParams }) {
   // Action states
   const [toggling, setToggling] = useState(false);
 
-  // Modals: Classification & Tags
-  const [classModalOpen, setClassModalOpen] = useState(false);
-  const [classGroup, setClassGroup] = useState<"" | NodeGroup>("");
-  const [classNote, setClassNote] = useState("");
-  const [classSaving, setClassSaving] = useState(false);
-
-  const [tagModalOpen, setTagModalOpen] = useState(false);
-  const [tagInput, setTagInput] = useState("");
-  const [tagLoading, setTagLoading] = useState(false);
-  const [tagSaving, setTagSaving] = useState(false);
-
   const backHref =
     returnTo?.href || pageHref("nodes", requestedVantage ? { vantage: requestedVantage } : {});
 
@@ -454,76 +439,6 @@ export function NodeDetailPage({ params }: { params: URLSearchParams }) {
       fail(err);
     } finally {
       setToggling(false);
-    }
-  };
-
-  const openClassificationModal = () => {
-    if (!node?.classification) return;
-    setClassGroup(node.classification.classification_override || "");
-    setClassNote(node.classification.classification_note || "");
-    setClassModalOpen(true);
-  };
-
-  const saveClassification = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!node || classSaving) return;
-    setClassSaving(true);
-    try {
-      await api(`/nodes/${encodeURIComponent(node.id)}/classification`, {
-        method: "PATCH",
-        body: {
-          group: classGroup || null,
-          note: classGroup ? classNote.trim() || null : null,
-        },
-      });
-      invalidateNodeCaches();
-      invalidateReads();
-      setClassModalOpen(false);
-      toast("归属已保存。", "ok");
-      refetch();
-    } catch (err) {
-      fail(err);
-    } finally {
-      setClassSaving(false);
-    }
-  };
-
-  const openTagModal = async () => {
-    setTagModalOpen(true);
-    setTagLoading(true);
-    try {
-      const data = await api<NodeAnnotation>(`/nodes/${encodeURIComponent(id)}/annotations`);
-      setTagInput((data.tags || []).join(", "));
-    } catch (err) {
-      fail(err);
-      setTagModalOpen(false);
-    } finally {
-      setTagLoading(false);
-    }
-  };
-
-  const saveTags = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (tagSaving) return;
-    setTagSaving(true);
-    try {
-      const tags = tagInput
-        .split(",")
-        .map((t) => t.trim())
-        .filter(Boolean);
-      await api(`/nodes/${encodeURIComponent(id)}/annotations`, {
-        method: "PATCH",
-        body: { tags },
-      });
-      invalidateNodeCaches();
-      invalidateReads();
-      setTagModalOpen(false);
-      toast("标签已保存。", "ok");
-      refetch();
-    } catch (err) {
-      fail(err);
-    } finally {
-      setTagSaving(false);
     }
   };
 
@@ -661,10 +576,6 @@ export function NodeDetailPage({ params }: { params: URLSearchParams }) {
             <Power size={14} />
             <span>{node.enabled ? "停用此节点" : "启用此节点"}</span>
           </button>
-          <button type="button" className="btn" onClick={() => void openTagModal()}>
-            <Tag size={14} />
-            <span>编辑标签</span>
-          </button>
         </div>
       </section>
 
@@ -716,9 +627,6 @@ export function NodeDetailPage({ params }: { params: URLSearchParams }) {
           <section className="card">
             <div className="card-head">
               <h2>归属依据</h2>
-              <button type="button" className="btn btn-sm" onClick={openClassificationModal}>
-                编辑归属
-              </button>
             </div>
             <div className="row-wrap">
               <strong>{classificationLabel(node.classification)}</strong>
@@ -731,14 +639,6 @@ export function NodeDetailPage({ params }: { params: URLSearchParams }) {
             </div>
             <p className="hint">{CLASSIFICATION_REASONS[node.classification.classification_basis]}</p>
             <p className="muted small">全部来源最近出现 {formatDate(observations?.last_source_seen)} · 在列来源最近出现 {formatDate(observations?.last_present_seen)}</p>
-            {node.classification.classification_note && (
-              <p className="callout">{node.classification.classification_note}</p>
-            )}
-            {node.classification.classification_updated_at && (
-              <p className="hint">
-                归属更新于 {formatDate(node.classification.classification_updated_at)}
-              </p>
-            )}
           </section>
         )}
       </div>
@@ -1152,84 +1052,6 @@ export function NodeDetailPage({ params }: { params: URLSearchParams }) {
           </div>
         )}
       </FoldSection>
-
-      {/* Classification Edit Modal */}
-      {classModalOpen && (
-        <Modal title="编辑节点归属" onClose={() => setClassModalOpen(false)}>
-          <form className="stack" onSubmit={saveClassification}>
-            <label className="field">
-              <span className="field-label">节点归属</span>
-              <select
-                className="select"
-                value={classGroup}
-                onChange={(e) => setClassGroup(e.target.value as "" | NodeGroup)}
-              >
-                <option value="">自动判断</option>
-                <option value="SELF_HOSTED">确认自建</option>
-                <option value="AIRPORT">确认机场</option>
-              </select>
-            </label>
-            <label className="field">
-              <span className="field-label">确认依据（选填）</span>
-              <input
-                className="input"
-                maxLength={160}
-                autoComplete="off"
-                disabled={!classGroup}
-                value={classNote}
-                onChange={(e) => setClassNote(e.target.value)}
-                placeholder="可填写管理或来源说明"
-              />
-            </label>
-            <p className="hint">
-              保存后会影响后续检测分组和导出筛选。选择「自动判断」可撤销人工确认。
-            </p>
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setClassModalOpen(false)}
-              >
-                取消
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={classSaving}>
-                {classSaving ? "保存中…" : "保存归属"}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
-
-      {/* Tags Edit Modal */}
-      {tagModalOpen && (
-        <Modal title="编辑标签" onClose={() => setTagModalOpen(false)}>
-          {tagLoading ? (
-            <SkeletonBlock lines={2} />
-          ) : (
-            <form className="stack" onSubmit={saveTags}>
-              <p className="hint">标签只用于筛选和整理，不影响等级。</p>
-              <label className="field">
-                <span className="field-label">标签（逗号分隔）</span>
-                <input
-                  className="input"
-                  value={tagInput}
-                  onChange={(e) => setTagInput(e.target.value)}
-                  placeholder="例如：主力, 流媒体, 备用"
-                  autoFocus
-                />
-              </label>
-              <div className="modal-actions">
-                <button type="button" className="btn" onClick={() => setTagModalOpen(false)}>
-                  取消
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={tagSaving}>
-                  {tagSaving ? "保存中…" : "保存"}
-                </button>
-              </div>
-            </form>
-          )}
-        </Modal>
-      )}
     </div>
   );
 }

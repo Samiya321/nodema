@@ -4,15 +4,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
-from fastapi.testclient import TestClient
 
 from alembic import command
-from app.api import create_app
 from app.catalog import Catalog
-from app.config import Settings
-from app.database.models import Node, NodeDailyStats, Source
+from app.database.models import Node, NodeDailyStats
 from app.domain import AssetError, SourceType
-from app.exports import ExportService
+from tests.support import ExportClient
 
 pytestmark = pytest.mark.integration
 
@@ -103,37 +100,8 @@ def test_age_calendar_filters_sort_and_first_seen_stays_stable(
         with pytest.raises(AssetError, match="INVALID_NODE_QUERY"):
             catalog.page({key: value})
     # Report fields are present even for currently unqualified nodes (empty export).
-    payload, count = ExportService(service, monitor_settings)._render("json", filters)
+    payload, count = ExportClient(service, monitor_settings)._render("json", filters)
     assert count == 0 and json.loads(payload) == []
-
-
-def test_api_database_storage_needs_only_fingerprint_key(db_engine, fixture_bytes):
-    with db_engine.connect() as conn:
-        schema = conn.scalar(sa.text("SELECT current_schema()"))
-    url = db_engine.url.update_query_dict({"options": f"-csearch_path={schema}"})
-    settings = Settings(
-        _env_file=None,
-        database_url=url.render_as_string(hide_password=False),
-        encryption_key_b64="",
-        fingerprint_key_b64=base64.b64encode(b"H" * 32).decode(),
-        admin_password="synthetic-plaintext-admin-password-long-enough",
-    )
-    assert settings.encryption_key_b64.get_secret_value() == ""
-    app = create_app(settings)
-    with TestClient(app) as client:
-        response = client.post(
-            "/api/sources",
-            headers={"Authorization": "Bearer " + settings.admin_password.get_secret_value()},
-            json={
-                "name": "synthetic",
-                "type": "RAW_TEXT",
-                "payload": fixture_bytes("sample_vless.txt").decode(),
-            },
-        )
-        assert response.status_code == 201
-    with app.state.assets.sessions() as session:
-        assert session.scalar(sa.select(Source.payload_data)) == fixture_bytes("sample_vless.txt")
-    app.state.assets.sessions.kw["bind"].dispose()
 
 
 def test_legacy_plaintext_migration_is_atomic_and_keeps_ids(

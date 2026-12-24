@@ -1,6 +1,6 @@
 // Grading rules (mirrors app/grading.py validate_grading) and the read-only probe
 // endpoints. Grades themselves are computed by Actions; the Worker only reads them.
-import { SafeError } from "./crypto.js";
+import { SafeError } from "./security.js";
 import type { Row, Rows } from "./catalog.js";
 
 export const VANTAGES = ["CN-CT", "CN-CU", "CN-CM", "CN", "HK", "SG", "GB"];

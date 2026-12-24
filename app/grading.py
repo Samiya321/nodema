@@ -11,7 +11,7 @@ import math
 import re
 import statistics
 from collections.abc import Iterable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -198,16 +198,6 @@ def recent_failure(samples: list[Sample], now: datetime) -> datetime | None:
     """Exact endpoint, one vantage, recent failures strictly after its last success."""
     _, failed = failure_window(samples, now)
     return max(s.measured_at for s in failed) if repeated_failure(failed) else None
-
-
-def access_stats(
-    samples: list[Sample], own_target: str | None, carrier: bool, policy: dict
-) -> Access:
-    """Window statistics for one vantage. Samples are the entry prefix's (same /24
-    route); a target whose every sample failed is excluded from the prefix figures
-    and only marks its own nodes unreachable."""
-    access, dead = prefix_access(samples, carrier, policy)
-    return replace(access, unreachable=own_target in dead)
 
 
 def prefix_access(samples: list[Sample], carrier: bool, policy: dict) -> tuple["Access", set]:

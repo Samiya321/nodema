@@ -5,10 +5,8 @@ from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
-from fastapi.testclient import TestClient
 
 from alembic import command
-from app.api import create_app
 from app.database.models import (
     CatalogState,
     Node,
@@ -66,10 +64,7 @@ def test_archive_removes_detail_preserves_summary_and_lifetime(
     with pytest.raises(AssetError, match="SCAN_DATE_ARCHIVED"):
         scans.create(run["scan_date"] - timedelta(days=1))
     assert scans.cleanup()["archived_runs"] == 0
-    client = TestClient(create_app(monitor_settings, assets=service))
-    headers = {"Authorization": "Bearer " + monitor_settings.admin_password.get_secret_value()}
-    assert client.get(f"/api/scans/{run['id']}", headers=headers).json()["items"] == {"DONE": 1}
-    assert client.post(f"/api/scans/{run['id']}/retry", headers=headers).status_code == 410
+    assert scans.get(run["id"])["items"] == {"DONE": 1}
     with db_engine.begin() as conn:
         migration_config.attributes["connection"] = conn
         with pytest.raises(RuntimeError, match="ARCHIVED_SCANS_REQUIRE_BACKUP_FOR_DOWNGRADE"):

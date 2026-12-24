@@ -40,7 +40,6 @@ naming_app = typer.Typer(no_args_is_help=True)
 scan_app = typer.Typer(no_args_is_help=True)
 export_app = typer.Typer(no_args_is_help=True)
 usage_app = typer.Typer(no_args_is_help=True)
-quality_app = typer.Typer(no_args_is_help=True)
 ipinfo_app = typer.Typer(no_args_is_help=True)
 probe_app = typer.Typer(no_args_is_help=True)
 grade_app = typer.Typer(no_args_is_help=True)
@@ -51,7 +50,6 @@ app.add_typer(naming_app, name="naming")
 app.add_typer(scan_app, name="scan")
 app.add_typer(export_app, name="export")
 app.add_typer(usage_app, name="usage")
-app.add_typer(quality_app, name="quality")
 app.add_typer(ipinfo_app, name="ipinfo")
 app.add_typer(probe_app, name="probe")
 app.add_typer(grade_app, name="grade")
@@ -198,25 +196,6 @@ def source_create(
 @safe_command
 def source_list(include_deleted: bool = False):
     output(service().list_sources(include_deleted=include_deleted))
-
-
-@source_app.command("import-links")
-@safe_command
-def source_import_links(input_file: str = typer.Option(...), name_prefix: str = "批量订阅"):
-    """Save one subscription/Sub-Store URL per line without fetching in the CLI request."""
-    from app.dispatch import dispatch_source_sync
-
-    try:
-        urls = read_input(input_file).decode("utf-8-sig")
-    except UnicodeError:
-        raise AssetError("INVALID_TEXT_ENCODING") from None
-    result = service().create_sources_bulk(urls, name_prefix=name_prefix)
-    result["pipeline"] = (
-        dispatch_source_sync(Settings())
-        if result["created"]
-        else {"dispatched": False, "reason": "NO_NEW_SOURCES"}
-    )
-    output(result)
 
 
 @source_app.command("show")
@@ -422,34 +401,6 @@ def node_list(
     filters = json.loads(read_input(filters_file)) if filters_file else {}
     result = Catalog(service(), Settings()).page(filters, sort=sort, offset=offset, limit=limit)
     output(result if with_total else result["items"])
-
-
-@quality_app.command("show")
-@safe_command
-def quality_show():
-    from app.quality import QualityService
-
-    output(QualityService(service()).policy())
-
-
-@quality_app.command("apply")
-@safe_command
-def quality_apply(input_file: str = typer.Option(...), expected_version: int | None = None):
-    from app.quality import QualityService
-
-    output(
-        QualityService(service()).set_policy(json.loads(read_input(input_file)), expected_version)
-    )
-
-
-@quality_app.command("annotate")
-@safe_command
-def quality_annotate(node_id: str, input_file: str = typer.Option(...)):
-    from app.quality import QualityService
-
-    output(
-        QualityService(service()).annotate(identifier(node_id), json.loads(read_input(input_file)))
-    )
 
 
 @node_app.command("unsupported-reasons")
@@ -739,15 +690,15 @@ def cleanup():
 def usage_show(days: int = 30):
     from app.usage import Usage
 
-    output(Usage(service().sessions).summary(days, database_provider=Settings().database_provider))
+    output(Usage(service().sessions).summary(days))
 
 
 @usage_app.command("sample")
 @safe_command
 def usage_sample():
-    from app.usage import Usage, neon_transfer
+    from app.usage import Usage
 
-    output(Usage(service().sessions).database_sample(neon_transfer(Settings())))
+    output(Usage(service().sessions).database_sample())
 
 
 @usage_app.command("collect-actions")
@@ -881,16 +832,6 @@ def export_list():
 def export_revoke(export_id: str):
     ExportService(service(), Settings()).revoke(identifier(export_id))
     output({"status": "REVOKED"})
-
-
-@app.command("serve")
-@safe_command
-def serve(host: str = "127.0.0.1", port: int = 8000):
-    import uvicorn
-
-    from app.api import create_app
-
-    uvicorn.run(create_app(), host=host, port=port, access_log=False, log_level="warning")
 
 
 @app.command("backup")

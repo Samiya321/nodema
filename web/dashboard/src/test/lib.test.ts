@@ -15,7 +15,6 @@ import {
 } from "../lib/format";
 import { normalizeRoute, pageHref, readPageParam } from "../lib/router";
 import { computeAsnStats } from "../pages/nodes/NodeAsnView";
-import { usageProjection } from "../pages/OperationsPage";
 import type { NodeListItem } from "../types/api";
 
 describe("format helpers", () => {
@@ -29,9 +28,6 @@ describe("format helpers", () => {
     expect(countryFlag("bad")).toBe("🏳");
     expect(operatorOf({ org_label: "Greencloud", asn_label: "xTom" })).toBe("Greencloud|xTom");
     expect(operatorOf({ asn_label: "Cloudflare" })).toBe("Cloudflare");
-    expect(
-      classificationLabel({ classification_basis: "MANUAL", node_group: "SELF_HOSTED" }),
-    ).toBe("已确认自建");
     expect(
       classificationLabel({ classification_basis: "SHARED_CREDENTIAL", node_group: "AIRPORT" }),
     ).toBe("共享推定");
@@ -131,13 +127,12 @@ describe("filters, sorting, and export summaries", () => {
     expect(legacyBucketsFromParams(new URLSearchParams("unreachable=true"))).toEqual(["D"]);
 
     const seeded = seedExportFiltersFromParams(
-      new URLSearchParams("vantage=CN-CT&g=S,A&udp=true&min_avail_7d=95&tags=主力,备用"),
+      new URLSearchParams("vantage=CN-CT&g=S,A&udp=true&min_avail_7d=95"),
     );
     expect(seeded.vantage).toBe("CN-CT");
     expect(seeded.quality_buckets).toEqual(["S", "A"]);
     expect(seeded.udp).toBe(true);
     expect(seeded.min_avail_7d).toBeCloseTo(0.95);
-    expect(seeded.tags).toEqual(["主力", "备用"]);
 
     expect(exportSummaryParts(seeded)).toContain("电信 S、A");
     expect(exportSummaryParts(seeded)).toContain("UDP 有回包");
@@ -153,38 +148,3 @@ describe("filters, sorting, and export summaries", () => {
   });
 });
 
-describe("Neon transfer projection", () => {
-  it("projects daily burn rate and exhaustion date accurately", () => {
-    const now = Date.parse("2026-11-20T00:00:00Z");
-    const periodEnd = "2026-12-01T00:00:00Z";
-    const samples = [
-      {
-        taken_at: "2026-11-18T00:00:00Z",
-        table_bytes: 100,
-        database_bytes: 200,
-        transfer_bytes: 1_000_000_000,
-        transfer_period_end: periodEnd,
-      },
-      {
-        taken_at: "2026-11-20T00:00:00Z",
-        table_bytes: 100,
-        database_bytes: 200,
-        transfer_bytes: 2_000_000_000,
-        transfer_period_end: periodEnd,
-      },
-    ];
-    const p = usageProjection(
-      samples,
-      {
-        transfer_bytes: 2_000_000_000,
-        transfer_limit_bytes: 5_000_000_000,
-        transfer_period_end: periodEnd,
-        taken_at: "2026-11-20T00:00:00Z",
-      },
-      now,
-    );
-    expect(p).not.toBeNull();
-    expect(p!.perDay).toBeCloseTo(500_000_000, -4);
-    expect(p!.enough).toBe(false);
-  });
-});

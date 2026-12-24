@@ -21,7 +21,6 @@ export type UdpState = "SUCCESS" | "FAILED" | "NOT_SUPPORTED" | "NOT_RUN";
 export type IpType = "RESIDENTIAL" | "HOSTING" | "MOBILE";
 export type AccessEvidence = "ENDPOINT" | "PREFIX" | "CF_SHARED" | "ICMP";
 export type ClassificationBasis =
-  | "MANUAL"
   | "AIRPORT_SOURCE"
   | "HISTORICAL_AIRPORT"
   | "SHARED_CREDENTIAL"
@@ -45,12 +44,6 @@ export interface RequestedScan {
   nodes?: number;
 }
 
-export interface NeonTransfer {
-  used: number;
-  limit: number;
-  period_end?: string | null;
-}
-
 export interface PipelineState {
   sources_total?: number;
   last_synced_at?: string | null;
@@ -60,7 +53,6 @@ export interface PipelineState {
   active_scans: PipelineScan[];
   requested_scans?: RequestedScan[];
   testable?: { SELF_HOSTED?: number; AIRPORT?: number };
-  neon_transfer?: NeonTransfer | null;
 }
 
 export interface DispatchResponse {
@@ -295,9 +287,6 @@ export interface SourceChainItem {
 export interface NodeClassification {
   node_group: NodeGroup;
   classification_basis: ClassificationBasis;
-  classification_override?: NodeGroup | null;
-  classification_note?: string | null;
-  classification_updated_at?: string | null;
   eligible: boolean;
 }
 
@@ -502,10 +491,6 @@ export interface NodeAliasRow {
   source_name: string;
   is_present: boolean;
   aliases: string[];
-}
-
-export interface NodeAnnotation {
-  tags: string[];
 }
 
 // ---- Sources / Airports / Sub-Store ----
@@ -728,13 +713,9 @@ export interface UsageDatabaseSample {
   taken_at: string;
   table_bytes: number;
   database_bytes: number;
-  transfer_bytes?: number | null;
-  transfer_limit_bytes?: number | null;
-  transfer_period_end?: string | null;
 }
 
 export interface UsageResponse {
-  database_provider?: "self_hosted" | "neon" | string;
   runner_minutes: number;
   database_growth_bytes: number;
   totals: {
@@ -754,12 +735,6 @@ export interface UsageResponse {
     failure_ratio?: number | null;
   };
   database_samples: UsageDatabaseSample[];
-  neon_transfer?: {
-    transfer_bytes: number;
-    transfer_limit_bytes: number;
-    transfer_period_end?: string | null;
-    taken_at: string;
-  } | null;
   latest_backup?: {
     created_at: string;
     expires_at?: string | null;

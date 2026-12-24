@@ -1,5 +1,5 @@
 import { Client } from "pg";
-import { SafeError, digest, equal, token } from "./crypto.js";
+import { SafeError, equal } from "./security.js";
 import { issueSession, sessionCookie, sessionSeconds } from "./dashboard-session.js";
 import { handleExports } from "./export-api.js";
 import { usageSummary } from "./usage.js";
@@ -20,12 +20,6 @@ import {
   probeStatus,
   saveGradingPolicy,
 } from "./grading.js";
-import {
-  annotation,
-  annotate,
-  qualityPolicy,
-  saveQualityPolicy,
-} from "./quality.js";
 
 type Row = Record<string, unknown>;
 const uuid = (value: string) => {
@@ -98,34 +92,6 @@ function formatHint(value: unknown): string {
   if (!["AUTO", "URI", "BASE64", "CLASH", "SINGBOX"].includes(String(s)))
     throw new SafeError("INVALID_FORMAT");
   return String(s);
-}
-export function nameFor(
-  template: string,
-  values: Record<string, string>,
-): string {
-  if (template.length > 200 || /[\x00-\x1f]/.test(template))
-    throw new SafeError("INVALID_NAME_TEMPLATE");
-  let result = "";
-  for (let i = 0; i < template.length;) {
-    if (template.slice(i, i + 2) === "{{") {
-      result += "{";
-      i += 2;
-    } else if (template.slice(i, i + 2) === "}}") {
-      result += "}";
-      i += 2;
-    } else if (template[i] === "{") {
-      const end = template.indexOf("}", i),
-        key = template.slice(i + 1, end);
-      if (end < 0 || !Object.hasOwn(values, key))
-        throw new SafeError("INVALID_NAME_TEMPLATE");
-      result += values[key];
-      i = end + 1;
-    } else if (template[i] === "}")
-      throw new SafeError("INVALID_NAME_TEMPLATE");
-    else result += template[i++];
-  }
-  if (result.length > 500) throw new SafeError("INVALID_NAME_TEMPLATE");
-  return result;
 }
 // optional: a missing or empty body reads as {}. A body-less POST forwarded through
 // the Pages service binding arrives as an empty stream, not a null body.
@@ -313,7 +279,7 @@ export async function handle(
         );
       }
       if (
-        /^(UPDATE|DELETE FROM|INSERT INTO) (nodes|sources|quality_policies|grading_policy|naming_rules|node_annotations)\b/i.test(
+        /^(UPDATE|DELETE FROM|INSERT INTO) (nodes|sources|grading_policy|naming_rules)\b/i.test(
           sql.trim(),
         )
       )
@@ -419,7 +385,6 @@ export async function handle(
       rows,
       body,
       json,
-      databaseProvider: env.DATABASE_PROVIDER ?? "neon",
       freshnessHours: number(env.FRESHNESS_HOURS, 36),
       dispatch: (workflow, inputs) => dispatch(env, workflow, inputs),
     });
@@ -434,46 +399,10 @@ export async function handle(
         usageSummary(rows, Number(url.searchParams.get("days") ?? 30)),
         latestBackup(env).catch(() => null),
       ]);
-      return json({ ...summary, database_provider: env.DATABASE_PROVIDER ?? "neon", latest_backup: backup });
+      return json({ ...summary, latest_backup: backup });
     }
     if (path === "/api/overview/catalog" && method === "GET")
       return json(await catalogOverview(rows, await template(), number(env.FRESHNESS_HOURS, 36)));
-    if (path === "/api/overview" && method === "GET") {
-      const aggregate = await catalogOverview(
-        rows,
-        await template(),
-        number(env.FRESHNESS_HOURS, 36),
-      );
-      const latest =
-        (
-          await rows(
-            "SELECT id,scan_date::text AS scan_date,kind,scope,status,node_count,shard_count,started_at,finished_at,error_summary,archived_at,archive_summary FROM scan_runs ORDER BY scan_date DESC,started_at DESC LIMIT 1",
-          )
-        )[0] ?? null;
-      if (latest) {
-        latest.shards = await rows(
-          "SELECT shard_no,status,planned_count,completed_count,failed_count,started_at,finished_at,error_summary FROM scan_shards WHERE scan_run_id=$1 ORDER BY shard_no",
-          [latest.id],
-        );
-        const items = await rows(
-          "SELECT status,count(*)::int AS count FROM scan_items WHERE scan_run_id=$1 GROUP BY status",
-          [latest.id],
-        );
-        latest.items = Object.fromEntries(
-          items.map((r) => [String(r.status), r.count]),
-        );
-      }
-      return json({
-        ...aggregate,
-        latest_scan: latest,
-        latest_completed_scan:
-          (
-            await rows(
-              "SELECT id,scan_date::text AS scan_date,kind,scope,status,node_count,shard_count,started_at,finished_at,error_summary,archived_at,archive_summary FROM scan_runs WHERE kind='DAILY' AND status='COMPLETED' ORDER BY finished_at DESC LIMIT 1",
-            )
-          )[0] ?? null,
-      });
-    }
     if (isNodeList) {
       // The list serves a bounded dashboard page; compact remains for grouped views.
       const view = url.searchParams.get("view") ?? "full";
@@ -527,65 +456,6 @@ export async function handle(
     const accessMatch = /^\/api\/nodes\/([^/]+)\/access$/.exec(path);
     if (accessMatch && method === "GET")
       return json(await nodeAccess(rows, uuid(accessMatch[1]), url.searchParams));
-    if (path === "/api/quality-policy" && method === "GET")
-      return json(await qualityPolicy(rows));
-    if (path === "/api/quality-policy" && method === "PUT")
-      return json(
-        await saveQualityPolicy(
-          rows,
-          (sql) => db!.query(sql),
-          await body(request),
-        ),
-      );
-    const annotationMatch =
-      /^\/api\/nodes\/([^/]+)\/(annotations|evidence)$/.exec(path);
-    if (annotationMatch) {
-      const id = uuid(annotationMatch[1]);
-      if (annotationMatch[2] === "annotations" && method === "GET")
-        return json(await annotation(rows, id));
-      if (annotationMatch[2] === "annotations" && method === "PATCH") {
-        return json(
-          await annotate(
-            rows,
-            (sql) => db!.query(sql),
-            id,
-            await body(request),
-          ),
-        );
-      }
-      if (annotationMatch[2] === "evidence" && method === "GET") {
-        await annotation(rows, id);
-        const saved = (
-          await rows(
-            "SELECT reference_data FROM node_annotations WHERE node_id=$1",
-            [id],
-          )
-        )[0];
-        return json({
-          reference: saved?.reference_data
-            ? Buffer.from(blob(saved.reference_data)).toString("utf8")
-            : null,
-        });
-      }
-    }
-    const classificationMatch = /^\/api\/nodes\/([^/]+)\/classification$/.exec(path);
-    if (classificationMatch && method === "PATCH") {
-      const id = uuid(classificationMatch[1]);
-      const data = await body(request);
-      if (
-        Object.keys(data).some((key) => key !== "group" && key !== "note") ||
-        (data.group !== null && typeof data.group !== "string") ||
-        (data.note != null && typeof data.note !== "string")
-      ) throw new SafeError("INVALID_REQUEST");
-      const status = (await rows(
-        "SELECT nodema_set_node_classification($1,$2,$3) AS status",
-        [id, data.group, data.note ?? null],
-      ))[0]?.status;
-      if (status === "NODE_NOT_FOUND") throw new SafeError(status, 404);
-      if (status !== "UPDATED" && status !== "UNCHANGED") throw new SafeError("INVALID_NODE_CLASSIFICATION");
-      catalogChanged ||= status === "UPDATED";
-      return json({ status });
-    }
     const shareMatch = /^\/api\/nodes\/([^/]+)\/share$/.exec(path);
     if (shareMatch && method === "GET") {
       // Credentials: fetched only on an explicit click, never cached (no-store).
@@ -1044,7 +914,7 @@ export async function runScheduled(cron: string, scheduledTime: number, env: Env
 
 function loggedRoute(path: string): string | undefined {
   if (path.startsWith("/api/nodes/")) return "/api/nodes/:action";
-  const section = /^\/api\/(health|session|readiness|nodes|sources|scans|overview|ops|probe-status|usage|exports|grading-policy|quality-policy|naming-rules|airports|providers|settings)(?:\/|$)/.exec(path);
+  const section = /^\/api\/(health|session|readiness|nodes|sources|scans|overview|ops|probe-status|usage|exports|grading-policy|naming-rules|airports|providers|settings)(?:\/|$)/.exec(path);
   return section ? `/api/${section[1]}` : undefined;
 }
 

@@ -14,11 +14,11 @@ from app.grading import (
     NodeFacts,
     Sample,
     access_band,
-    access_stats,
     combine_cn,
     grade_node,
     is_peak,
     minutes,
+    prefix_access,
     recent_failure,
     stability_band,
     validate_grading,
@@ -27,6 +27,11 @@ from app.probes import globalping, planner
 
 POLICY = validate_grading({})
 NOW = datetime(2026, 11, 13, 13, 0, tzinfo=UTC)  # 21:00 Beijing
+
+
+def access_stats(samples, own_target, carrier, policy):
+    access, dead = prefix_access(samples, carrier, policy)
+    return replace(access, unreachable=own_target in dead)
 
 
 def samples(rtts, *, target="198.51.100.1:443", peak=True, received=16, probes=2, jitter=2.0):

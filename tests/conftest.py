@@ -10,8 +10,8 @@ from dotenv import load_dotenv
 from alembic import command
 from app.config import Settings
 from app.database.session import make_engine, session_factory
-from app.ingestion.service import AssetService
 from app.security.crypto import Cipher
+from tests.support import Assets
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures"
@@ -64,7 +64,7 @@ def db_engine(migration_config, monkeypatch):
 
 @pytest.fixture
 def service(db_engine, cipher):
-    return AssetService(session_factory(db_engine), b"H" * 32)
+    return Assets(session_factory(db_engine), b"H" * 32)
 
 
 @pytest.fixture
@@ -76,7 +76,6 @@ def monitor_settings():
         database_url="postgresql+psycopg://unused",
         encryption_key_b64=base64.b64encode(b"E" * 32).decode(),
         fingerprint_key_b64=base64.b64encode(b"H" * 32).decode(),
-        admin_password="synthetic-admin-token-at-least-32-characters",
         retry_delay_seconds=0,
         check_concurrency=1,
         check_batch_size=1,
@@ -85,5 +84,4 @@ def monitor_settings():
         udp_check_enabled=False,  # UDP has its own tests; fakes here have no real listener
         echo_url="https://echo.example/",
         github_repository="",
-        github_dispatch_token="",
     )

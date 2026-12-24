@@ -1,6 +1,6 @@
 name: Diagnose untestable nodes
 # Started by hand only. Read-only: counts of why nodes are UNSUPPORTED (protocol and
-# field names, never values), written to the run summary. ~3 MB + ~15 MB (recently checked configs) of Neon transfer.
+# field names, never values), written to the run summary.
 on:
   workflow_dispatch:
     inputs:

@@ -1,7 +1,7 @@
 import json
 import os
+import re
 
-from click import unstyle
 from typer.testing import CliRunner
 
 from app.cli import app
@@ -40,7 +40,7 @@ def test_documented_required_option_names():
         (["naming", "apply"], "--template-file"),
     ):
         response = runner.invoke(app, [*command, "--help"])
-        assert response.exit_code == 0 and option in unstyle(response.output)
+        assert response.exit_code == 0 and option in re.sub(r"\x1b\[[0-9;]*m", "", response.output)
 
 
 def test_daily_source_due_tolerates_schedule_jitter():

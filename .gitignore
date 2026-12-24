@@ -20,6 +20,8 @@ tmp/
 *.mmdb
 .DS_Store
 node_modules/
+worker-configuration.d.ts
+*.tsbuildinfo
 .wrangler/
 .dev.vars
 .dev.vars.*

@@ -1,5 +1,5 @@
 import type { Rows } from "./catalog.js";
-import { SafeError } from "./crypto.js";
+import { SafeError } from "./security.js";
 
 const RELATIONS = new Set(["history", "present", "current", "stale", "children", "references"]);
 

@@ -1,8 +1,6 @@
 """Queued profiles; only Python jobs render, while delivery reads published bytes."""
 
 import hashlib
-import hmac
-import json
 import secrets
 from datetime import timedelta
 from uuid import UUID, uuid4
@@ -12,7 +10,7 @@ from sqlalchemy.orm import defer
 
 from app.database.models import CatalogState, ExportArtifact, ExportMember, ExportVersion
 from app.domain import AssetError
-from app.export_render import FORMATS, render_snapshot, validate
+from app.export_render import render_snapshot, validate
 from app.scans import now
 
 
@@ -70,63 +68,6 @@ class ExportService:
                 raise AssetError("EXPORT_NOT_AVAILABLE")
             return rows[0]
 
-    def preview(self, format, filters):
-        with self.sessions() as session:
-            normalized = validate(session, format, filters)
-            count = session.scalar(
-                sa.text("SELECT nodema_export_preview_count(CAST(:f AS jsonb),now(),:fresh,:tpl)"),
-                dict(
-                    f=json.dumps(normalized),
-                    fresh=self.settings.freshness_hours,
-                    tpl=self.settings.name_template,
-                ),
-            )
-            return {"count": count}
-
-    def preview_members(self, format, filters, offset=0, limit=50, profile=None):
-        if not 0 <= offset <= 2147483647 or not 1 <= limit <= 100:
-            raise AssetError("INVALID_PAGINATION")
-        with self.sessions() as session:
-            normalized = validate(session, format, filters)
-            return session.scalar(
-                sa.text(
-                    "SELECT nodema_export_preview_page(CAST(:filters AS jsonb),now(),:fresh,"
-                    ":template,:offset,:limit,:profile)"
-                ),
-                {
-                    "filters": json.dumps(normalized),
-                    "fresh": self.settings.freshness_hours,
-                    "template": self.settings.name_template,
-                    "offset": offset,
-                    "limit": limit,
-                    "profile": profile,
-                },
-            )
-
-    def member_page(self, export_id, offset=0, limit=50, version=None):
-        if not 0 <= offset <= 2147483647 or not 1 <= limit <= 100:
-            raise AssetError("INVALID_PAGINATION")
-        if version is not None and not 0 <= version <= 2147483647:
-            raise AssetError("INVALID_REQUEST")
-        with self.sessions() as session:
-            result = session.scalar(
-                sa.text(
-                    "SELECT nodema_export_member_page(:id,:off,:lim,:fresh,"
-                    "coalesce((SELECT template FROM naming_rules WHERE id=1),:tpl),:version)"
-                ),
-                dict(
-                    id=export_id,
-                    off=offset,
-                    lim=limit,
-                    version=version,
-                    fresh=self.settings.freshness_hours,
-                    tpl=self.settings.name_template,
-                ),
-            )
-            if not result:
-                raise AssetError("EXPORT_NOT_AVAILABLE")
-            return result
-
     @staticmethod
     def _expiry(hours):
         if hours is None:
@@ -177,48 +118,6 @@ class ExportService:
             self.build_pending(export_id)
         return {**self.get(export_id), "token": token}
 
-    def update(self, export_id, values):
-        if not isinstance(values, dict) or set(values) - {
-            "name",
-            "format",
-            "filters",
-            "expires_in_hours",
-            "expected_revision",
-        }:
-            raise AssetError("INVALID_EXPORT_FILTER")
-        with self.sessions.begin() as session:
-            profile = session.get(
-                ExportArtifact,
-                export_id,
-                with_for_update=True,
-                options=[defer(ExportArtifact.payload_data, raiseload=True)],
-            )
-            if profile is None or profile.revoked_at:
-                raise AssetError("EXPORT_NOT_AVAILABLE")
-            if "expected_revision" in values and (
-                type(values["expected_revision"]) is not int
-                or values["expected_revision"] != profile.request_revision
-            ):
-                raise AssetError("EXPORT_REVISION_CONFLICT")
-            if "name" in values:
-                name = values["name"]
-                if (
-                    not isinstance(name, str)
-                    or not 1 <= len(name.strip()) <= 80
-                    or any(ord(c) < 32 for c in name)
-                ):
-                    raise AssetError("INVALID_EXPORT_NAME")
-                profile.name = name.strip()
-            if "filters" in values or "format" in values:
-                fmt = values.get("format", profile.format)
-                profile.filter_spec = validate(
-                    session, fmt, values.get("filters", profile.filter_spec)
-                )
-                profile.format = fmt
-            if "expires_in_hours" in values:
-                profile.expires_at = self._expiry(values["expires_in_hours"])
-        return self.get(export_id)
-
     def retry(self, export_id):
         with self.sessions.begin() as session:
             result = session.execute(
@@ -240,36 +139,6 @@ class ExportService:
                 if not existing or existing[0]["status"] in ("REVOKED", "EXPIRED"):
                     raise AssetError("EXPORT_NOT_AVAILABLE")
         return self.get(export_id)
-
-    def link(self, export_id, *, rotate=False):
-        with self.sessions.begin() as session:
-            profile = session.get(
-                ExportArtifact,
-                export_id,
-                options=[defer(ExportArtifact.payload_data, raiseload=True)],
-                with_for_update=rotate,
-            )
-            if profile is None or profile.revoked_at:
-                raise AssetError("EXPORT_NOT_AVAILABLE")
-            if rotate:
-                profile.token_value = secrets.token_urlsafe(32)
-                profile.token_hash = hashlib.sha256(profile.token_value.encode()).digest()
-            if profile.token_value is None:
-                raise AssetError("EXPORT_TOKEN_LEGACY")
-            return {"id": profile.id, "token": profile.token_value}
-
-    def versions(self, export_id):
-        self.get(export_id)
-        with self.sessions() as session:
-            return [
-                dict(row)
-                for row in session.execute(
-                    sa.select(ExportVersion.__table__)
-                    .where(ExportVersion.export_id == export_id)
-                    .order_by(ExportVersion.version_no.desc())
-                    .limit(20)
-                ).mappings()
-            ]
 
     def _claim(self, export_id=None, excluded=()):
         at = now()
@@ -470,53 +339,6 @@ class ExportService:
             if export_id is not None:
                 break
         return result
-
-    def _render(self, format, filters=None):
-        result = render_snapshot(self.assets, self.settings, format, filters, now())
-        return result["payload"], result["node_count"]
-
-    def download(self, export_id, token, *, etag=None):
-        with self.sessions() as session:
-            profile = session.execute(
-                sa.select(
-                    ExportArtifact.format,
-                    ExportArtifact.token_hash,
-                    ExportArtifact.expires_at,
-                    ExportArtifact.revoked_at,
-                ).where(ExportArtifact.id == export_id)
-            ).one_or_none()
-            if (
-                profile is None
-                or profile.revoked_at
-                or (profile.expires_at and profile.expires_at <= now())
-                or not hmac.compare_digest(
-                    profile.token_hash, hashlib.sha256(token.encode()).digest()
-                )
-            ):
-                raise AssetError("EXPORT_NOT_AVAILABLE")
-            row = session.execute(
-                sa.text(
-                    "SELECT format,payload_data,payload_hash FROM export_artifacts e "
-                    "WHERE id=:id AND token_hash=:hash AND payload_bytes BETWEEN 0 AND 10485760 "
-                    "AND octet_length(payload_data)=payload_bytes AND nodema_export_serving(e)"
-                ),
-                {"id": export_id, "hash": profile.token_hash},
-            ).one_or_none()
-            if row is None:
-                raise AssetError("EXPORT_PENDING")
-            payload = bytes(row.payload_data)
-
-        from app.usage import Usage
-
-        Usage(self.sessions).best_effort(
-            uuid4(),
-            "SUBSCRIPTION",
-            entity_id=export_id,
-            outcome="COMPLETED",
-            subscription_downloads=1,
-            subscription_bytes=len(payload),
-        )
-        return payload, *FORMATS[row.format]
 
     def revoke(self, export_id):
         with self.sessions.begin() as session:

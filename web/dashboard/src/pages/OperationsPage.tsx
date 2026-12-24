@@ -6,7 +6,6 @@ import {
   CopyPageLinkButton,
   EmptyState,
   ErrorState,
-  MeterBar,
   SkeletonBlock,
   StatusBadge,
   SubTabs,
@@ -18,7 +17,6 @@ import {
   formatBytes,
   formatDate,
   formatDuration,
-  formatGB,
   formatNumber,
   formatPercent,
 } from "../lib/format";
@@ -28,7 +26,6 @@ import type {
   OverviewStatus,
   ProbeStatus,
   ScanRunItem,
-  UsageDatabaseSample,
   UsageResponse,
 } from "../types/api";
 
@@ -60,36 +57,6 @@ const CONCLUSIONS: Record<string, string> = {
   cancelled: "CANCELLED",
   timed_out: "FAILED",
 };
-
-const DAY_MS = 86400000;
-
-export function usageProjection(
-  samples: UsageDatabaseSample[],
-  transfer: UsageResponse["neon_transfer"],
-  now = Date.now(),
-) {
-  if (!transfer?.transfer_period_end || !transfer.transfer_limit_bytes) return null;
-  const end = new Date(transfer.transfer_period_end).getTime();
-  const readings = samples
-    .filter(
-      (s) =>
-        s.transfer_bytes != null &&
-        s.transfer_period_end &&
-        new Date(s.transfer_period_end).getTime() === end,
-    )
-    .map((s) => ({ at: new Date(s.taken_at).getTime(), used: Number(s.transfer_bytes) }))
-    .filter((r) => now - r.at <= 7 * DAY_MS)
-    .sort((a, b) => a.at - b.at);
-  if (readings.length < 2) return null;
-  const first = readings[0];
-  const last = readings[readings.length - 1];
-  const span = last.at - first.at;
-  if (span < DAY_MS / 2 || last.used <= first.used) return null;
-  const perDay = ((last.used - first.used) / span) * DAY_MS;
-  const left = Number(transfer.transfer_limit_bytes) - last.used;
-  const runsOut = last.at + (left / perDay) * DAY_MS;
-  return { perDay, runsOut, enough: runsOut >= end, spanDays: span / DAY_MS };
-}
 
 function ScanDetailView({ scanId }: { scanId: string }) {
   const { data: run, error, loading, refetch } = useApiQuery<ScanRunItem>(
@@ -504,14 +471,6 @@ function UsageTab({
   const recentRuns = data.recent || [];
   const dailyRows = data.daily || [];
   const latest = dbSamples[0];
-  const transfer = data.neon_transfer;
-  const selfHosted = data.database_provider === "self_hosted";
-  const ratio =
-    transfer && transfer.transfer_limit_bytes
-      ? transfer.transfer_bytes / transfer.transfer_limit_bytes
-      : null;
-  const pace = selfHosted ? null : usageProjection(dbSamples, transfer);
-
   const visibleActions = showAllActions ? actionRuns : actionRuns.slice(0, 10);
   const visibleRecent = showAllRecent ? recentRuns : recentRuns.slice(0, 10);
 
@@ -531,44 +490,6 @@ function UsageTab({
           <option value="365">近 365 天</option>
         </select>
       </div>
-
-      {/* Neon Transfer Card (only when on Neon) */}
-      {!selfHosted && (
-        <section className="card">
-          <div className="card-head">
-            <h2>数据库流量（Neon 公网传输）</h2>
-          </div>
-          {transfer && ratio !== null ? (
-            <div className="stack-sm">
-              <div className="big-stat">
-                <span className="big-stat-num">{formatPercent(ratio)}</span>
-                <span className="big-stat-of">
-                  {formatGB(transfer.transfer_bytes)} / {formatGB(transfer.transfer_limit_bytes)}
-                </span>
-              </div>
-              <MeterBar
-                ratio={ratio}
-                tone={ratio >= 0.9 ? "bad" : ratio >= 0.7 ? "warn" : "ok"}
-              />
-              {pace && (
-                <p className={pace.enough ? "small" : "bad-text strong small"}>
-                  {pace.enough
-                    ? `按最近 ${pace.spanDays.toFixed(1)} 天的速度（每天约 ${formatGB(pace.perDay)}），本周期够用。`
-                    : `按最近 ${pace.spanDays.toFixed(1)} 天的速度（每天约 ${formatGB(pace.perDay)}），约 ${formatDate(new Date(pace.runsOut).toISOString()).slice(0, 10)} 用完。`}
-                </p>
-              )}
-              <p className="hint">
-                {transfer.transfer_period_end
-                  ? `${formatDate(transfer.transfer_period_end)} 重置`
-                  : "按月重置"}
-                ；用满后数据库会暂停到重置日（数据不丢）。{formatDate(transfer.taken_at)} 读取。
-              </p>
-            </div>
-          ) : (
-            <p className="muted">还没有 Neon 流量读数。</p>
-          )}
-        </section>
-      )}
 
       {/* Key Metrics */}
       <dl className="stat-strip">
@@ -674,12 +595,12 @@ function UsageTab({
                 {formatBytes(ops.last_daily_capacity.mem_min_bytes)}
               </dd>
             </>
-          ) : selfHosted ? (
+          ) : (
             <>
               <dt>日检容量</dt>
               <dd className="muted">等待采集下一次完整日检期间的容量。</dd>
             </>
-          ) : null}
+          )}
           <dt>加密备份</dt>
           <dd className={data.latest_backup?.expired ? "bad-text" : undefined}>
             {data.latest_backup ? (
@@ -862,18 +783,6 @@ function UsageTab({
         )}
       </section>
 
-      {selfHosted && transfer && (
-        <details className="card fold-card">
-          <summary className="fold-trigger">
-            <h2>Neon 历史流量</h2>
-          </summary>
-          <div className="fold-body">
-            <p className="muted small">
-              最后一条读数 {formatGB(transfer.transfer_bytes)}，采于 {formatDate(transfer.taken_at)}。
-            </p>
-          </div>
-        </details>
-      )}
     </div>
   );
 }

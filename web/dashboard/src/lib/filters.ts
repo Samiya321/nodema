@@ -191,7 +191,6 @@ export const ADVANCED_FILTERS: readonly FilterSpec[] = [
       ["reality", "Reality"],
     ],
   },
-  { key: "tags", label: "标签（逗号分隔）", kind: "text" },
   { key: "max_current_http_ms", label: "本次 HTTP 耗时至多（ms）", kind: "number" },
   { key: "max_http_ms", label: "历史留存 HTTP 耗时至多（ms）", kind: "number" },
   { key: "min_lifetime_availability", label: "累计可用率至少（%）", kind: "number" },
@@ -231,7 +230,7 @@ export const FOLDED_FILTER_GROUPS: ReadonlyArray<[string, readonly string[]]> = 
   ["落地", ["asn_label", "exit_asn", "exit_ip", "stable_exit", "exit_ip_type", "exit_ip_proxy"]],
   ["入口", ["entry_country", "entry_asn", "server_host", "transport", "security", "one_per_endpoint"]],
   ["用途与日检", ["fixed_exit_udp", "max_current_http_ms"]],
-  ["历史与标签", ["max_http_ms", "min_lifetime_availability", "min_available_days", "min_age_days", "tags", "eligible", "enabled"]],
+  ["历史", ["max_http_ms", "min_lifetime_availability", "min_available_days", "min_age_days", "eligible", "enabled"]],
 ];
 
 export const FOLDED_KEYS = FOLDED_FILTER_GROUPS.flatMap(([, keys]) => [...keys]);
@@ -385,11 +384,6 @@ export function seedExportFiltersFromParams(params: URLSearchParams): ExportFilt
     if (!val) continue;
     if (PERCENT_KEYS.has(key)) result[key] = Number(val) / 100;
     else if (BOOL_KEYS.has(key)) result[key] = val === "true";
-    else if (key === "tags")
-      result[key] = val
-        .split(",")
-        .map((x) => x.trim())
-        .filter(Boolean);
     else result[key] = val;
   }
   const g = (params.get("g") || "")

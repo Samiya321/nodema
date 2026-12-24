@@ -23,9 +23,8 @@ from app.domain import (
     issue_dicts,
 )
 from app.ingestion.airport import is_info_node, parse_airport_headers
-from app.ingestion.bulk import subscription_url
 from app.ingestion.children import apply_airport, materialize
-from app.ingestion.fetcher import Fetcher
+from app.ingestion.fetcher import Fetcher, subscription_url
 from app.naming import DEFAULT_TEMPLATE, render_name
 from app.parsers import PARSER_VERSION, parse_document
 from app.parsers.substore import parse_substore_index
@@ -288,53 +287,6 @@ class AssetService:
                 query = query.where(Source.deleted_at.is_(None))
             return [self._source_dto(s) for s in session.scalars(query)]
 
-    def create_sources_bulk(self, urls, *, name_prefix="批量订阅"):
-        from app.ingestion.bulk import bulk_result, prepare_links
-
-        items = prepare_links(urls, name_prefix)
-        candidates = {item["url"].encode() for item in items if "url" in item}
-        if not candidates:
-            return bulk_result(items)
-        with self.sessions.begin() as session:
-            # Serialize concurrent bulk imports in this schema, including empty catalogs.
-            self._lock_source_urls(session)
-            self._verify_keys(session)
-            existing = {
-                bytes(source.url_data): source
-                for source in session.scalars(
-                    sa.select(Source)
-                    .where(
-                        Source.deleted_at.is_(None),
-                        Source.type == SourceType.SUBSCRIPTION_URL.value,
-                        Source.url_data.in_(candidates),
-                    )
-                    .order_by(Source.created_at.desc(), Source.id.desc())
-                )
-            }
-            for item in items:
-                if "url" not in item:
-                    continue
-                value = item["url"].encode()
-                source = existing.get(value)
-                if source is not None:
-                    item["status"] = "DUPLICATE"
-                else:
-                    source = Source(
-                        id=uuid4(),
-                        name=item["name"],
-                        type=SourceType.SUBSCRIPTION_URL.value,
-                        format_hint=InputFormat.AUTO.value,
-                        url_data=value,
-                        sync_interval_seconds=self.sync_interval,
-                        sync_requested_at=utcnow(),
-                    )
-                    session.add(source)
-                    existing[value] = source
-                    item["status"] = "CREATED"
-                item.update(id=str(source.id), name=source.name)
-            session.flush()
-        return bulk_result(items)
-
     def get_source(self, source_id: UUID):
         with self.sessions() as session:
             value = self._source_dto(self._source(session, source_id))
@@ -419,14 +371,6 @@ class AssetService:
             source = self._source(session, source_id, lock=True)
             source.enabled = False
             source.deleted_at = source.updated_at = utcnow()
-            source.revision += 1
-
-    def request_sync(self, source_id: UUID):
-        with self.sessions.begin() as session:
-            source = self._source(session, source_id, lock=True)
-            if not source.enabled:
-                raise AssetError("SOURCE_DISABLED")
-            source.sync_requested_at = source.updated_at = utcnow()
             source.revision += 1
 
     def _verify_keys(self, session):
@@ -847,82 +791,6 @@ class AssetService:
             **report.summary(),
         }
 
-    def list_nodes(self, *, node_id: UUID | None = None):
-        with self.sessions() as session:
-            from app.scans import scope_clause
-
-            # Same rule as scans and the catalog: retained nodes stay eligible; airport
-            # nodes follow their subscription's state (paused/expired/out of traffic).
-            effective = scope_clause("ALL")
-            count = (
-                sa.select(sa.func.count())
-                .select_from(NodeSource)
-                .where(NodeSource.node_id == Node.id)
-                .scalar_subquery()
-            )
-            present = (
-                sa.select(sa.func.count())
-                .select_from(NodeSource)
-                .join(Source)
-                .where(
-                    NodeSource.node_id == Node.id,
-                    NodeSource.is_present.is_(True),
-                    Source.deleted_at.is_(None),
-                )
-                .scalar_subquery()
-            )
-            query = sa.select(Node, effective.label("has_source"), count, present).order_by(
-                Node.short_id
-            )
-            if node_id is not None:
-                query = query.where(Node.id == node_id)
-            rows = session.execute(query)
-            return [
-                {
-                    "id": n.id,
-                    "short_id": n.short_id,
-                    "name": render_name(
-                        n.short_id, n.protocol, n.transport, n.security, self.name_template
-                    ),
-                    "protocol": n.protocol,
-                    "server_host": n.server_host,
-                    "server_port": n.server_port,
-                    "transport": n.transport,
-                    "security": n.security,
-                    "enabled": n.enabled,
-                    "eligible": n.enabled and active,
-                    "line_type": n.line_type,
-                    "first_seen_at": n.first_seen_at,
-                    "last_seen_at": n.last_seen_at,
-                    "source_count": source_count,
-                    "present_source_count": present_count,
-                }
-                for n, active, source_count, present_count in rows
-            ]
-
-    def get_node(self, node_id: UUID):
-        for node in self.list_nodes(node_id=node_id):
-            if node["id"] == node_id:
-                with self.sessions() as session:
-                    node["sources"] = [
-                        {
-                            "source_id": x.source_id,
-                            "is_present": x.is_present,
-                            "first_seen_at": x.first_seen_at,
-                            "last_seen_at": x.last_seen_at,
-                            "name": source.name,
-                            "enabled": source.enabled,
-                            "deleted": source.deleted_at is not None,
-                        }
-                        for x, source in session.execute(
-                            sa.select(NodeSource, Source)
-                            .join(Source)
-                            .where(NodeSource.node_id == node_id)
-                        )
-                    ]
-                return node
-        raise AssetError("NODE_NOT_FOUND")
-
     def set_node_enabled(self, node_id: UUID, enabled: bool):
         if not isinstance(enabled, bool):
             raise AssetError("INVALID_BOOLEAN")
@@ -932,30 +800,3 @@ class AssetService:
             )
             if not result.rowcount:
                 raise AssetError("NODE_NOT_FOUND")
-
-    def protected_aliases(self, node_id: UUID):
-        self.get_node(node_id)
-        with self.sessions() as session:
-            rows = session.execute(
-                sa.select(NodeSource, Source.name).join(Source).where(NodeSource.node_id == node_id)
-            ).all()
-            return [
-                {
-                    "source_name": name,
-                    "is_present": link.is_present,
-                    "aliases": json.loads(bytes(link.aliases_data)),
-                }
-                for link, name in rows
-            ]
-
-    def preview_names(self, template=None):
-        template = self.name_template if template is None else template
-        return [
-            {
-                "id": n["id"],
-                "name": render_name(
-                    n["short_id"], n["protocol"], n["transport"], n["security"], template
-                ),
-            }
-            for n in self.list_nodes()
-        ]

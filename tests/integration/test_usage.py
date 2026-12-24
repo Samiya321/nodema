@@ -4,16 +4,14 @@ from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
-from fastapi.testclient import TestClient
 
 from app.actions_usage import collect_actions
-from app.api import create_app
 from app.checker.health import Observation
 from app.database.models import ActionRun, DatabaseSample, ScanShard, UsageEvent
 from app.domain import AssetError, SourceType
-from app.exports import ExportService
 from app.scans import ScanService
 from app.usage import Usage
+from tests.support import ExportClient
 
 pytestmark = pytest.mark.integration
 
@@ -74,7 +72,7 @@ def test_usage_counts_retry_and_downloads_without_duplicate_publication(
         result["health"]["mean_check_ms"] == 15
         and result["executions"]["completed_executions"] == 1
     )
-    exports = ExportService(service, monitor_settings)
+    exports = ExportClient(service, monitor_settings)
     artifact = exports.create("json", build=True)
     raw, _, _ = exports.download(artifact["id"], artifact["token"])
     exports.download(artifact["id"], artifact["token"])
@@ -91,14 +89,9 @@ def test_usage_counts_retry_and_downloads_without_duplicate_publication(
     assert len(result["database_samples"]) == 2
     assert result["database_samples"][0]["table_bytes"] > 0
     assert result["database_growth_bytes"] is not None
-    client = TestClient(create_app(monitor_settings, assets=service))
-    assert client.get("/api/usage").status_code == 401
-    headers = {"Authorization": "Bearer " + monitor_settings.admin_password.get_secret_value()}
-    assert client.get("/api/usage", headers=headers).json()["totals"]["echo_requests"] == 3
-    detail = client.get(f"/api/exports/{artifact['id']}", headers=headers)
-    assert detail.status_code == 200
-    assert detail.json()["id"] == str(artifact["id"])
-    assert not {"token", "token_hash", "payload_data"} & detail.json().keys()
+    detail = exports.get(artifact["id"])
+    assert detail["id"] == str(artifact["id"])
+    assert not {"token", "token_hash", "payload_data"} & detail.keys()
 
 
 def test_interrupted_execution_is_reported_without_changing_node_status(

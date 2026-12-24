@@ -18,16 +18,16 @@ from app.database.models import (
 )
 from app.domain import AssetError
 from app.export_render import MAX_EXPORT_BYTES, Renderer, render_snapshot
-from app.exports import ExportService
 from app.scans import now
 from tests.integration.test_monitoring import complete
+from tests.support import ExportClient
 
 pytestmark = pytest.mark.integration
 
 
 def setup(service, settings, fixture_bytes):
     complete(service, settings, fixture_bytes)
-    return ExportService(service, settings), service.list_nodes()[0]["id"]
+    return ExportClient(service, settings), service.list_nodes()[0]["id"]
 
 
 def test_queue_stable_link_versions_and_recovery(service, monitor_settings, fixture_bytes):
@@ -204,7 +204,7 @@ def test_quotas_versions_expiry_and_cleanup(service, monitor_settings, fixture_b
 def test_metadata_does_not_load_payload_and_renderer_is_bounded(
     service, monitor_settings, db_engine
 ):
-    exports = ExportService(service, monitor_settings)
+    exports = ExportClient(service, monitor_settings)
     profile = exports.create("json", build=True)
     queries = []
 
@@ -259,7 +259,7 @@ def test_two_page_snapshot_is_consistent_and_cannot_publish_after_mutation(
                 for n in nodes
             ],
         )
-    exports = ExportService(service, monitor_settings)
+    exports = ExportClient(service, monitor_settings)
     profile = exports.create("uri", {"sort": "short_id:desc", "limit": 1225})
     job = exports._claim(UUID(profile["id"]))
     pages = 0
@@ -302,7 +302,7 @@ def test_legacy_token_hash_survives_upgrade_without_inventing_a_token(
             {"id": identifier, "hash": hashlib.sha256(token.encode()).digest(), "payload": b""},
         )
         command.upgrade(migration_config, "head")
-    exports = ExportService(service, monitor_settings)
+    exports = ExportClient(service, monitor_settings)
     assert exports.get(identifier)["status"] == "PENDING"
     with pytest.raises(AssetError, match="EXPORT_TOKEN_LEGACY"):
         exports.link(identifier)
@@ -315,7 +315,7 @@ def test_legacy_token_hash_survives_upgrade_without_inventing_a_token(
 
 
 def test_budget_configuration_and_revision_conflicts(service, monitor_settings):
-    exports = ExportService(service, monitor_settings)
+    exports = ExportClient(service, monitor_settings)
     profile = exports.create("json", build=True)
     identifier = UUID(profile["id"])
     assert exports.budgets()["max_profiles"] == 20
@@ -352,7 +352,7 @@ def test_concurrent_builders_and_profile_quota_are_serialized(
 
     import app.exports as module
 
-    exports = ExportService(service, monitor_settings)
+    exports = ExportClient(service, monitor_settings)
     exports.budgets({"max_profiles": 1})
     barrier = Barrier(2)
 

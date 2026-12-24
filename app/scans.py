@@ -546,9 +546,6 @@ class ScanService:
             )
             return True
 
-    def _record(self, run_id, shard_no, owner, node_id, attempt, result, terminal, usage=None):
-        self._record_many(run_id, shard_no, owner, [(node_id, attempt, result, terminal)], usage)
-
     def _record_many(self, run_id, shard_no, owner, records, usage=None):
         with self.sessions.begin() as session:
             shard, _ = self._owned(session, run_id, shard_no, owner)

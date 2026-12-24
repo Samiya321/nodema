@@ -39,13 +39,13 @@ jobs:
         run: uv run python scripts/benchmark_pipeline.py --sizes 100
       - name: TypeScript Worker and Python interoperability
         working-directory: cloudflare/api-worker
-        run: npm ci && npm run types && npm run check && npm test
+        run: npm ci && npm run check && npm test
       - name: Worker build
         working-directory: cloudflare/api-worker
         run: npx wrangler deploy --dry-run --outdir dist/worker
       - name: Pages build and frontend tests
         working-directory: web/dashboard
-        run: npm ci && npm run types && npm run check && npm test && npm run build && npx wrangler pages functions build --outdir dist/functions
+        run: npm ci && npm run check && npm test && npm run build && npx wrangler pages functions build --outdir dist/functions
   echo:
     runs-on: ubuntu-latest
     defaults:
@@ -54,5 +54,5 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - run: npm ci
-      - run: npm run types && npm run check && npm test
+      - run: npm run check && npm test
       - run: npx wrangler deploy --dry-run --outdir dist/worker

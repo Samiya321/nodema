@@ -11,7 +11,6 @@ from app.naming import DEFAULT_TEMPLATE
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
     database_url: SecretStr
-    database_provider: str = "neon"
     encryption_key_id: str = Field(default="local-v1", pattern=r"^[A-Za-z0-9_-]{1,32}$")
     encryption_key_b64: SecretStr = SecretStr("")
     fingerprint_key_b64: SecretStr
@@ -76,10 +75,6 @@ class Settings(BaseSettings):
     retry_delay_seconds: float = Field(default=5, ge=0, le=30)
     environment_error_limit: int = Field(default=6, ge=2, le=100)
     degraded_http_ms: int = Field(default=8000, gt=0)
-    # Neon transfer on the usage page: a project-scoped API key (read by the usage job).
-    neon_api_key: SecretStr = SecretStr("")
-    neon_project_id: str = Field(default="", pattern=r"^([a-z0-9-]{1,64})?$")
-    neon_transfer_limit_bytes: int = Field(default=5_000_000_000, gt=0)
     # UDP through each working node (Wi-Fi Calling); every attempt has this timeout.
     udp_check_enabled: bool = True
     udp_timeout_seconds: float = Field(default=2.5, gt=0, le=10)
@@ -94,17 +89,13 @@ class Settings(BaseSettings):
         default="auto", pattern=r"^(auto|github|maxmind|disabled)$"
     )
     geoip_github_token: SecretStr = SecretStr("")
-    admin_username: str = "admin"
-    admin_password: SecretStr = SecretStr("")
     detail_retention_days: int = Field(default=60, ge=1, le=365)
     stats_retention_days: int = Field(default=365, ge=30, le=3650)
     # Free-plan storage: cleanup shortens retention when the library is large, so per-test
-    # detail and daily stats stay within these budgets (Neon Free has 1 GB in total).
+    # detail and daily stats stay within these budgets.
     detail_storage_budget_mb: int = Field(default=350, ge=10, le=100000)
     stats_storage_budget_mb: int = Field(default=250, ge=10, le=100000)
-    export_ttl_hours: int = Field(default=24, ge=1, le=168)
     github_repository: str = Field(default="", pattern=r"^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?$")
-    github_dispatch_token: SecretStr = SecretStr("")
     github_workflow_ref: str = "main"
     scan_timezone: str = "Asia/Shanghai"
     maxmind_account_id: SecretStr = SecretStr("")
