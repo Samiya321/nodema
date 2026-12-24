@@ -1,3 +1,4 @@
-# Copy the administrator/dispatch values from your private .env; never commit .dev.vars.
+# 复制为 .dev.vars，不要提交
 ADMIN_PASSWORD=
 GITHUB_DISPATCH_TOKEN=
+MONITOR_TOKEN=

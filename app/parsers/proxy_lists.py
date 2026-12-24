@@ -1,7 +1,7 @@
 """Independent adapters for Loon, Surge and Quantumult X proxy declarations.
 
 Format references and the upstream implementations consulted are listed in
-docs/PARSER_REFERENCES.md. No upstream service or executable is run here.
+docs/PROTOCOLS.md. No upstream service or executable is run here.
 """
 
 import re

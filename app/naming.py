@@ -1,5 +1,4 @@
-"""Display-name templates. SQL nodema_render_name() is the production renderer;
-this mirror validates templates and serves the optional local API."""
+"""Display-name templates. SQL nodema_render_name() renders names; this validates templates."""
 
 import string
 from ipaddress import ip_address

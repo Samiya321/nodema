@@ -57,7 +57,7 @@ FILTER_KEYS = {
     "min_lifetime_availability",
     "last_checked_after",
     "last_success_after",
-    # Grades (node_grades) for one vantage; see docs/NODE_GRADING_DESIGN.md.
+    # Grades (node_grades) for one vantage; see docs/NODE_GRADING.md.
     "vantage",
     "quality_grade",
     "min_quality_grade",

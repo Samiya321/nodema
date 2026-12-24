@@ -1,6 +1,6 @@
 """Which entry measurements to buy with this hour's Globalping budget (pure logic).
 
-Units (see docs/NODE_GRADING_DESIGN.md 4.4):
+Units (see docs/NODE_GRADING.md):
 - route quality is shared by a /24 ("prefix"); one representative ip:port per prefix
   is pinged from each Chinese carrier (peak and idle), HK and SG;
 - national reachability is per ip:port, one mainland probe each, off-peak;
