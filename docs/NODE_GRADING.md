@@ -5,7 +5,7 @@
 1. **接入**：[Globalping](https://globalping.io) 社区探针对入口做 TCP ping，得到延迟、丢包、抖动。
 2. **稳定**：最近 7 天每日检测的可用比例。
 
-实现：规则在 `app/grading.py`（Worker 的 `grading.ts` 校验同一份设置），测量计划和执行在 `app/probes/`，结果写入 `node_grades`。
+实现：规则在 `app/nodes/grading.py`（Worker 的 `grading.ts` 校验同一份设置），测量计划和执行在 `app/probes/`，结果写入 `node_grades`。
 
 ## 视角
 

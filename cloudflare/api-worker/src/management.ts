@@ -1,10 +1,9 @@
 // Airports, Sub-Store indexes, ASN labels, run settings and explicit pipeline
 // triggers. Nothing here starts GitHub Actions implicitly: imports and edits only
 // persist a request; the user starts "sync" or "test" deliberately.
+import { type Row, type Rows, uuid } from "./http.js";
 import { SafeError } from "./security.js";
 
-type Row = Record<string, unknown>;
-type Rows = (sql: string, values?: unknown[], code?: string) => Promise<Row[]>;
 export type ManagementContext = {
   rows: Rows;
   freshnessHours?: number;
@@ -17,17 +16,6 @@ export const SCOPES = ["ALL", "SELF_HOSTED", "AIRPORT"];
 const SOURCE_ACTIONS = ["delete", "enable", "disable", "request_sync"];
 const urlHost =
   "substring(convert_from(s.url_data,'UTF8') from '^[A-Za-z]+://([^/:?#]+)')";
-
-export function uuid(value: unknown): string {
-  if (
-    typeof value !== "string" ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-      value,
-    )
-  )
-    throw new SafeError("INVALID_ID");
-  return value.toLowerCase();
-}
 
 function scope(value: unknown): string {
   const s = value ?? "ALL";

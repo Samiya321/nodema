@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import YAML from "yaml";
 import { Client } from "pg";
-import { cronTick, handle, probeTick, runScheduled } from "../dist/index.js";
+import { handle } from "../dist/index.js";
+import { cronTick, probeTick, runScheduled } from "../dist/schedule.js";
 import { withName } from "../dist/share.js";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -73,7 +74,7 @@ function buildExports() {
 from app.config import Settings
 from app.database.session import make_engine,session_factory
 from app.ingestion.service import AssetService
-from app.exports import ExportService
+from app.exports.service import ExportService
 e=make_engine(os.environ['DATABASE_URL'])
 a=AssetService(session_factory(e),b'H'*32)
 print(json.dumps(ExportService(a,Settings(_env_file=None,fingerprint_key_b64='SEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEg=')).build_pending()))
@@ -339,7 +340,7 @@ print(json.dumps(s.sync_source(UUID('${sourceId}')),default=str))`),
 from app.config import Settings
 from app.database.session import make_engine,session_factory
 from app.ingestion.service import AssetService
-from app.scans import ScanService
+from app.scans.service import ScanService
 from app.checker.health import Observation
 s=AssetService(session_factory(make_engine(os.environ['DATABASE_URL'])),b'H'*32)
 settings=Settings(_env_file=None,database_url=os.environ['DATABASE_URL'],encryption_key_b64=base64.b64encode(b'E'*32).decode(),fingerprint_key_b64=base64.b64encode(b'H'*32).decode(),retry_delay_seconds=0)
@@ -366,7 +367,7 @@ scans.finalize(run['id'])`);
     assert.equal(pending.error_code, "SHARE_PENDING");
     py(`import os
 from app.database.session import make_engine,session_factory
-from app.share_links import fill_missing
+from app.exports.share_links import fill_missing
 fill_missing(session_factory(make_engine(os.environ['DATABASE_URL'])))`);
     const shared = await request(`/api/nodes/${nodeId}/share`);
     assert.equal(shared.headers.get("cache-control"), "no-store");
@@ -531,9 +532,9 @@ test("stored share links named by the Worker equal the subscription links", () =
     py(`import json,copy,base64
 from pathlib import Path
 from app.parsers import parse_document,parse_password_uri,parse_shadowsocks
-from app.conversion import to_uri
+from app.exports.conversion import to_uri
 from app.domain import AssetError
-from app.share_links import relaxed,share_uri
+from app.exports.share_links import relaxed,share_uri
 nodes=[n.identity for n in parse_document(Path('tests/fixtures/protocols_all.txt').read_bytes()).nodes]
 nodes.append(parse_shadowsocks('ss://aes-128-gcm:synthetic@ss.example:443/?plugin=obfs-local%3Bobfs%3Dtls%3Bobfs-host%3Dcdn.example').identity)
 nodes.append(parse_shadowsocks('ss://2022-blake3-aes-128-gcm:'+base64.b64encode(b'S'*16).decode()+'@ss.example:443').identity)
@@ -587,7 +588,7 @@ from uuid import UUID
 from app.database.session import make_engine,session_factory
 from app.ingestion.service import AssetService
 from app.config import Settings
-from app.scans import ScanService
+from app.scans.service import ScanService
 from app.checker.health import Observation
 assets=AssetService(session_factory(make_engine(os.environ['DATABASE_URL'])),b'H'*32)
 assert assets.sync_source(UUID('${source.id}'))['status']=='SUCCESS'
@@ -676,7 +677,7 @@ test("authenticated numeric usage agrees with Python aggregation", async () => {
   const expected = JSON.parse(
     py(`import os,json
 from app.database.session import make_engine,session_factory
-from app.usage import Usage
+from app.ops.usage import Usage
 print(json.dumps(Usage(session_factory(make_engine(os.environ['DATABASE_URL']))).summary(),default=str))`),
   );
   for (const key of ["totals", "health", "executions", "daily"])
@@ -762,7 +763,8 @@ from datetime import timedelta
 from uuid import UUID
 from app.database.session import make_engine,session_factory
 from app.ingestion.service import AssetService
-from app.scans import ScanService,now
+from app.scans.common import now
+from app.scans.service import ScanService
 from app.config import Settings
 from app.checker.health import Observation
 assets=AssetService(session_factory(make_engine(os.environ['DATABASE_URL'])),b'H'*32)
@@ -1327,7 +1329,7 @@ from uuid import UUID
 from app.config import Settings
 from app.database.session import make_engine,session_factory
 from app.ingestion.service import AssetService
-from app.scans import ScanService
+from app.scans.service import ScanService
 from app.checker.health import Observation
 class Fetcher:
  def fetch_meta(self,url,user_agent=None):
@@ -1530,7 +1532,8 @@ from datetime import timedelta
 from uuid import UUID
 from app.database.session import make_engine,session_factory
 from app.ingestion.service import AssetService
-from app.scans import ScanService,now
+from app.scans.common import now
+from app.scans.service import ScanService
 from app.config import Settings
 from app.checker.health import Observation
 assets=AssetService(session_factory(make_engine(os.environ['DATABASE_URL'])),b'H'*32)
@@ -1663,7 +1666,7 @@ print(json.dumps(refresh.refresh(session_factory(make_engine(os.environ['DATABAS
   ];
   const pythonVerdicts = JSON.parse(
     py(`import json
-from app.grading import validate_grading
+from app.nodes.grading import validate_grading
 cases=json.loads(${JSON.stringify(JSON.stringify(cases))})
 out=[]
 for c in cases:

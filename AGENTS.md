@@ -15,7 +15,7 @@
 - 数据库明文是用户的选择。保留 HMAC 去重、登录和订阅鉴权，不更换生产密钥。
 - 真实节点、订阅网址、token、数据库连接、密钥、备份和 MMDB 不进 Git、日志或聊天。禁止 `cat private/*.env`、`printenv`、命令行带密钥、`set -x`。
 - 测试只用隔离的本机 PostgreSQL，绝不把线上连接填入 `TEST_DATABASE_URL`。
-- 不编辑已在生产执行的迁移（版本见 STATUS）。改迁移版本时同步 `app/readiness.py`、Worker 的 `SCHEMA_REVISION` 和测试。
+- 不编辑已在生产执行的迁移（版本见 STATUS）。改迁移版本时同步 `app/ops/readiness.py`、Worker 的 `SCHEMA_REVISION` 和测试。
 - 改筛选、订阅格式、来源规则时，Python、Worker、SQL 三处要一致。
 
 ## 完成时

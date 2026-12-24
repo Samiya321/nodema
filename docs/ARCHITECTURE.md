@@ -20,11 +20,13 @@ flowchart LR
 
 | 位置 | 内容 |
 | --- | --- |
-| `app/cli.py` | Actions 调用的命令行入口 |
+| `app/cli/` | Actions 调用的命令行入口 |
 | `app/ingestion/`、`app/parsers/` | 拉取、解析、去重、来源维护 |
-| `app/checker/`、`app/scans.py` | 单节点检测、检测批次与发布 |
-| `app/probes/`、`app/grading.py` | Globalping 接入测量与等级 |
-| `app/exports.py`、`app/export_render.py`、`app/conversion.py` | 订阅生成与格式转换 |
+| `app/checker/`、`app/scans/` | 单节点检测、检测批次与发布 |
+| `app/probes/`、`app/nodes/grading.py` | Globalping 接入测量与等级 |
+| `app/exports/` | 订阅生成与格式转换 |
+| `app/nodes/` | 节点列表查询、定级、命名、落地 IP 资料 |
+| `app/ops/` | 备份、用量、就绪检查、GeoIP 更新、来源诊断 |
 | `app/database/`、`alembic/versions/` | 表模型与迁移 |
 | `cloudflare/api-worker/` | 生产 API |
 | `cloudflare/echo-worker/` | 返回调用者的 IP、国家、ASN |
