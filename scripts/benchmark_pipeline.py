@@ -34,12 +34,12 @@ from app.config import Settings  # noqa: E402
 from app.database.models import NodeCurrentStatus, NodeDailyStats, TestResult  # noqa: E402
 from app.database.session import make_engine, session_factory  # noqa: E402
 from app.domain import AssetError, SourceType  # noqa: E402
-from app.exports.service import ExportService  # noqa: E402
 from app.ingestion.fetcher import read_body  # noqa: E402
 from app.ingestion.service import AssetService  # noqa: E402
 from app.ops.usage import Usage  # noqa: E402
 from app.scans.service import ScanService  # noqa: E402
 from scripts.smoke_protocols import Geo, certificate, private_file  # noqa: E402
+from tests.support import ExportClient  # noqa: E402
 
 
 @contextmanager
@@ -285,7 +285,7 @@ def benchmark(url, count, binary, workers, baseline=False, batch=False, skip_exp
             if scans.finalize(run["id"])["status"] != "COMPLETED":
                 raise AssetError("BENCHMARK_PUBLICATION_FAILED")
             published_bytes = usage.database_sample()["table_bytes"]
-            exports = ExportService(assets, settings)
+            exports = ExportClient(assets, settings)
             export_bytes, export_counts = {}, {}
             # --skip-exports measures checks only (e.g. where local settings defer exports).
             for format in () if skip_exports else ("mihomo", "singbox", "uri", "json", "csv"):
