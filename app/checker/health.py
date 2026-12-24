@@ -228,9 +228,7 @@ class HealthChecker:
         self.udp_targets = None  # None: the public STUN/DNS targets in app.checker.udp
         self._direct_exit = None
         self.context = {}
-        self.metrics = {
-            key: 0 for key in ("full_checks", "full_samples", "preflight_skips", "cooldown_skips")
-        }
+        self.metrics = {key: 0 for key in ("full_checks", "full_samples", "preflight_skips")}
 
     def set_context(self, **context):
         self.context = context
@@ -351,7 +349,7 @@ class HealthChecker:
         return result if ready is None else self.probe(result, ready)
 
     def prepare(self, identity, short_id):
-        """Everything before the proxy itself: conversion, DNS, TCP pre-check, cooldown.
+        """Everything before the proxy itself: conversion, DNS and TCP pre-check.
 
         Returns (result, None) when the node is decided without a proxy, or
         (result, ready) where ready holds the mihomo proxy and the pinned entry IPs.
@@ -436,24 +434,6 @@ class HealthChecker:
                     return result, None
                 result.precheck_metadata["sampled_full"] = True
                 result.precheck_metadata["sample_reason"] = "CONFIRMED_TCP_FAILURE"
-                self.metrics["full_samples"] += 1
-        next_check = self.context.get("next_full_check_at")
-        if (
-            self.settings.failure_cooldown_enabled
-            and self.context.get("probe_key") == self.probe_key
-            and next_check
-            and next_check > datetime.now(UTC)
-        ):
-            if not sampled:
-                result.measurement_kind, result.error_code = "SKIPPED", "NODE_COOLDOWN"
-                result.precheck_metadata.update(
-                    decision="COOLDOWN", next_full_check_at=next_check.isoformat()
-                )
-                self.metrics["cooldown_skips"] += 1
-                return result, None
-            if not result.precheck_metadata.get("sampled_full"):
-                result.precheck_metadata["sampled_full"] = True
-                result.precheck_metadata["sample_reason"] = "FAILURE_COOLDOWN"
                 self.metrics["full_samples"] += 1
         self.metrics["full_checks"] += 1
         hosts = {identity["server_host"]: ips} if not resolution["literal"] else {}

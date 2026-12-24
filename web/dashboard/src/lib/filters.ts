@@ -16,7 +16,18 @@ export const STATUS_OPTIONS: ReadonlyArray<[string, string]> = [
   ["UNKNOWN", "未检测"],
   ["STALE", "结果过期"],
   ["UNSUPPORTED", "不支持"],
+  ["ARCHIVED", "已归档（共用账号，从未检测）"],
 ];
+
+/** Page status to API filters. Archived nodes only show up when asked for, or inside their source. */
+export function statusFilters(filters: Record<string, string>): Record<string, string> {
+  const { status = AVAILABLE, ...rest } = filters;
+  if (status === "ARCHIVED") return { ...rest, archived: "true" };
+  const chosen = status === ALL ? rest : { ...rest, status };
+  return (status === ALL || status === "UNKNOWN") && !rest.source_id
+    ? { ...chosen, archived: "false" }
+    : chosen;
+}
 
 export const GROUP_OPTIONS: ReadonlyArray<[string, string]> = [
   ["", "全部"],
@@ -42,8 +53,6 @@ export const EXPORT_SORTS: ReadonlyArray<[string, string]> = [
 ];
 
 export const PERCENT_KEYS = new Set([
-  "min_success_rate",
-  "max_timeout_rate",
   "min_lifetime_availability",
   "max_peak_loss",
   "min_avail_7d",

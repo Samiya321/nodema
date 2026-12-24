@@ -568,8 +568,8 @@ export function NodeDetailPage({ params }: { params: URLSearchParams }) {
             <dd>
               {`${node.available_days ?? 0} / ${node.checked_days ?? 0} 天，${formatPercent(node.lifetime_availability)}`}
             </dd>
-            <dt>Runner 成功率 / P95</dt>
-            <dd>{`${formatPercent(node.success_rate)} / ${formatMs(node.http_p95_ms)}`}</dd>
+            <dt>近 7 天检测成功率 / HTTP P95</dt>
+            <dd>{`${formatPercent(node.observations?.success_rate)} / ${formatMs(node.observations?.http_p95_ms)}`}</dd>
             <dt>检测方式</dt>
             <dd>{(node.measurement_kind && MEASURE_LABEL[node.measurement_kind]) || "—"}</dd>
             <dt>最近检测原因</dt>
@@ -582,8 +582,12 @@ export function NodeDetailPage({ params }: { params: URLSearchParams }) {
                   ? "出口不同"
                   : "无可比观测"}
             </dd>
-            <dt>下次完整复查</dt>
-            <dd>{node.next_full_check_at ? formatDate(node.next_full_check_at) : "按计划"}</dd>
+            <dt>检测频率</dt>
+            <dd>
+              {node.observations?.weekly_check
+                ? "每周一次（连续 7 天不通或暂不支持）"
+                : "每天一次"}
+            </dd>
           </dl>
         </div>
 

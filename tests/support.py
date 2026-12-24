@@ -91,7 +91,6 @@ class Assets(AssetService):
                     "security": n.security,
                     "enabled": n.enabled,
                     "eligible": n.enabled and active,
-                    "line_type": n.line_type,
                     "first_seen_at": n.first_seen_at,
                     "last_seen_at": n.last_seen_at,
                     "source_count": source_count,

@@ -330,7 +330,7 @@ def test_budget_configuration_and_revision_conflicts(service, monitor_settings):
         exports.update(identifier, {"format": "json", "expected_revision": 1})
 
 
-def test_harmless_seen_timestamp_change_keeps_previous_file_available(
+def test_catalog_changes_rebuild_in_the_background_and_seen_timestamps_do_not(
     service, monitor_settings, fixture_bytes
 ):
     exports, _ = setup(service, monitor_settings, fixture_bytes)
@@ -338,6 +338,9 @@ def test_harmless_seen_timestamp_change_keeps_previous_file_available(
     identifier = UUID(profile["id"])
     with service.sessions.begin() as session:
         session.execute(sa.text("UPDATE node_sources SET last_seen_at=now()"))
+    assert exports.get(identifier)["status"] == "READY"
+    with service.sessions.begin() as session:
+        session.execute(sa.text("UPDATE nodes SET checked_days=checked_days+1"))
     current = exports.get(identifier)
     assert current["status"] == "UPDATING" and current["serving"]
     assert exports.download(identifier, profile["token"])[0]

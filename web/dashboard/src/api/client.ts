@@ -50,11 +50,12 @@ export interface ApiOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD";
   body?: unknown;
   authorization?: string;
+  signal?: AbortSignal;
 }
 
 export async function api<T = unknown>(
   path: string,
-  { method = "GET", body, authorization }: ApiOptions = {},
+  { method = "GET", body, authorization, signal }: ApiOptions = {},
 ): Promise<T> {
   const version = sessionVersion;
   const sessionRequest = path === "/session";
@@ -70,7 +71,7 @@ export async function api<T = unknown>(
       cache: "no-store",
       credentials: "same-origin",
       redirect: "error",
-      signal: sessionRequest ? AbortSignal.timeout(12000) : undefined,
+      signal: sessionRequest ? AbortSignal.timeout(12000) : signal,
     });
   } catch {
     if (version !== sessionVersion) throw new ApiError("SESSION_ENDED", 0);

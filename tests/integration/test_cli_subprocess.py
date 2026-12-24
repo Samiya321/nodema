@@ -97,7 +97,7 @@ def test_cli_subprocess_flow(db_engine, tmp_path):
         "--with-total",
     )
     assert filtered["total"] == len(filtered["items"]) == 1
-    assert filtered["items"][0]["line_type"] == "UNKNOWN"
+    assert filtered["items"][0]["archived"] is False
     artifact = cli(
         "export",
         "create",
@@ -163,7 +163,7 @@ def test_concurrent_migration_processes_share_one_schema(db_engine):
         with db_engine.connect() as conn:
             assert (
                 conn.scalar(sa.text(f'SELECT version_num FROM "{schema}".alembic_version'))
-                == "0030_grading_evidence"
+                == "0031_lean_catalog"
             )
             tables = set(
                 conn.scalars(
@@ -184,7 +184,7 @@ def test_concurrent_migration_processes_share_one_schema(db_engine):
                 )
             )
             assert views == {
-                "nodema_catalog_base",
+                "nodema_airport_nodes",
                 "nodema_node_scope",
                 "nodema_node_classification",
                 "nodema_name_keys",

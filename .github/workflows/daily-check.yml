@@ -63,10 +63,6 @@ env:
   PRECHECK_GATE_ENABLED: ${{ vars.PRECHECK_GATE_ENABLED || 'true' }}
   PRECHECK_SAMPLE_RATE: ${{ vars.PRECHECK_SAMPLE_RATE || '0.1' }}
   CHECK_FORCE_FULL: ${{ vars.CHECK_FORCE_FULL || 'false' }}
-  FAILURE_COOLDOWN_ENABLED: ${{ vars.FAILURE_COOLDOWN_ENABLED || 'true' }}
-  FAILURE_COOLDOWN_THRESHOLD: ${{ vars.FAILURE_COOLDOWN_THRESHOLD || '3' }}
-  FAILURE_COOLDOWN_BASE_HOURS: ${{ vars.FAILURE_COOLDOWN_BASE_HOURS || '24' }}
-  FAILURE_COOLDOWN_MAX_HOURS: ${{ vars.FAILURE_COOLDOWN_MAX_HOURS || '168' }}
   # UDP through working nodes (Wi-Fi Calling); set the repo variable to 'false' to skip it.
   UDP_CHECK_ENABLED: ${{ vars.UDP_CHECK_ENABLED || 'true' }}
 jobs:

@@ -7,7 +7,7 @@ import pytest
 import sqlalchemy as sa
 
 from app.checker.health import Observation
-from app.database.models import Node, NodeCurrentStatus, NodeDailyStats, RunnerNodeSummary, ScanItem
+from app.database.models import Node, NodeCurrentStatus, NodeDailyStats, ScanItem
 from app.database.models import TestResult as Result
 from app.domain import SourceType
 from app.nodes.catalog import Catalog
@@ -99,12 +99,11 @@ def test_parallel_batches_reduce_roundtrips_and_isolate_workers(
     assert Usage(service.sessions).summary()["totals"]["check_count"] == 48
 
 
-def test_cooldown_publication_is_idempotent_skips_do_not_extend_failures(service, monitor_settings):
+def test_skipped_checks_do_not_extend_a_failure_streak(service, monitor_settings):
     source(service)
-    settings = monitor_settings.model_copy(update={"failure_cooldown_enabled": True})
 
     class Checker:
-        status, kind, probe = "DOWN", "FULL", PROBE
+        status, kind = "DOWN", "FULL"
 
         def preflight(self):
             pass
@@ -113,45 +112,72 @@ def test_cooldown_publication_is_idempotent_skips_do_not_extend_failures(service
             pass
 
         def check(self, *args):
-            return Observation(status=self.status, measurement_kind=self.kind, probe_key=self.probe)
+            return Observation(status=self.status, measurement_kind=self.kind, probe_key=PROBE)
 
     checker = Checker()
-    scans = ScanService(service, settings, checker_factory=lambda: checker)
-    for day in (6, 5, 4):
-        finish(scans, day)
-    with service.sessions() as session:
-        current = session.scalars(sa.select(NodeCurrentStatus)).one()
-        previous = current.next_full_check_at
-        assert current.consecutive_failures == 3
-        base = settings.failure_cooldown_base_hours  # first cooldown: one base period
-        assert base - 0.1 < (previous - current.last_checked_at).total_seconds() / 3600 < base + 0.1
+    scans = ScanService(service, monitor_settings, checker_factory=lambda: checker)
+
+    def failures():
+        with service.sessions() as session:
+            return session.scalars(sa.select(NodeCurrentStatus)).one().consecutive_failures
+
+    finish(scans, 4)
+    finish(scans, 3)
     checker.status, checker.kind = "UNKNOWN", "SKIPPED"
-    skipped = finish(scans, 3)
+    skipped = finish(scans, 2)
     scans.finalize(skipped["id"])
+    assert failures() == 2
     with service.sessions() as session:
-        current = session.scalars(sa.select(NodeCurrentStatus)).one()
-        assert current.consecutive_failures == 3 and current.next_full_check_at == previous
-        stats = session.get(NodeDailyStats, (current.node_id, skipped["scan_date"]))
+        stats = session.scalars(
+            sa.select(NodeDailyStats).where(NodeDailyStats.stat_date == skipped["scan_date"])
+        ).one()
         assert stats.scheduled_count == 1 and stats.failed_count == stats.successful_count == 0
         assert stats.availability_ratio is None
-        assert session.scalars(sa.select(RunnerNodeSummary)).one().sample_count == 3
     checker.status, checker.kind = "DOWN", "FULL"
-    finish(scans, 2)
-    with service.sessions() as session:
-        current = session.scalars(sa.select(NodeCurrentStatus)).one()
-        assert current.consecutive_failures == 4
-        doubled = (current.next_full_check_at - current.last_checked_at).total_seconds()
-        assert doubled == 2 * base * 3600
-    checker.probe = "different-runner"
     finish(scans, 1)
-    with service.sessions() as session:
-        current = session.scalars(sa.select(NodeCurrentStatus)).one()
-        assert current.consecutive_failures == 1 and current.next_full_check_at is None
+    assert failures() == 3
     checker.status = "UP"
     finish(scans, 0)
-    with service.sessions() as session:
-        current = session.scalars(sa.select(NodeCurrentStatus)).one()
-        assert current.consecutive_failures == 0 and current.next_full_check_at is None
+    assert failures() == 0
+
+
+def test_nodes_failing_for_a_week_are_tested_on_one_day_a_week(
+    service, monitor_settings, monkeypatch
+):
+    source(service, 3)
+    today = datetime.now(UTC).date()
+    down = {"N000001": "DOWN", "N000002": "UNSUPPORTED"}
+
+    class Checker:
+        def preflight(self):
+            pass
+
+        def close(self):
+            pass
+
+        def check(self, identity, short_id):
+            return Observation(status=down.get(short_id, "UP"), probe_key=PROBE)
+
+    scans = ScanService(service, monitor_settings, checker_factory=Checker)
+    tested = {}
+    for offset in range(-6, 15):
+        day = today + timedelta(days=offset)
+        moment = datetime.combine(day, datetime.min.time(), UTC) + timedelta(hours=4)
+        set_scan_clock(monkeypatch, lambda moment=moment: moment)
+        run = finish(scans, -offset)
+        with service.sessions() as session:
+            for short_id in session.scalars(
+                sa.select(Node.short_id).join(ScanItem).where(ScanItem.scan_run_id == run["id"])
+            ):
+                tested.setdefault(short_id, []).append(offset)
+    assert tested["N000003"] == list(range(-6, 15))
+    assert tested["N000001"][:7] == list(range(-6, 1))  # daily until seven failed days
+    for short_id, first in (("N000001", 1), ("N000002", -5)):
+        weekly = [offset for offset in tested[short_id] if offset >= first]
+        assert {b - a for a, b in zip(weekly, weekly[1:], strict=False)} <= {7}
+        assert 1 <= len(weekly) <= (15 - first) // 7 + 1
+    manual = scans.create(today, manual=True)
+    assert manual["node_count"] == 3
 
 
 def test_small_selected_recheck_passes_full_probe_context(service, monitor_settings):
@@ -182,12 +208,11 @@ def test_small_selected_recheck_passes_full_probe_context(service, monitor_setti
     assert contexts == [True, False, False]
 
 
-def test_runner_statistics_use_final_full_outcomes_same_probe_and_window(service, monitor_settings):
+def test_recent_checks_use_final_outcomes_of_the_last_week(service, monitor_settings):
     source(service)
 
     class Checker:
         outcomes = []
-        probe, kind = PROBE, "FULL"
 
         def preflight(self):
             pass
@@ -198,46 +223,20 @@ def test_runner_statistics_use_final_full_outcomes_same_probe_and_window(service
         def check(self, *args):
             status = self.outcomes.pop(0)
             return Observation(
-                status=status,
-                probe_key=self.probe,
-                measurement_kind=self.kind,
-                http_duration_ms=20 if status == "UP" else None,
-                timeout_stages=["HTTPS"] if status == "UNKNOWN" else [],
+                status=status, probe_key=PROBE, http_duration_ms=20 if status == "UP" else None
             )
 
     checker = Checker()
     scans = ScanService(service, monitor_settings, checker_factory=lambda: checker)
-    checker.outcomes = ["UNKNOWN", "UP"]
-    finish(scans, 6)  # The failed attempt must not count separately.
-    checker.outcomes = ["UNKNOWN", "UNKNOWN"]
-    finish(scans, 5)
-    checker.outcomes, checker.kind = ["UNKNOWN"], "SKIPPED"
-    finish(scans, 4)
-    checker.outcomes, checker.kind = ["DOWN"], "PREFLIGHT"
-    finish(scans, 3)
-    checker.outcomes, checker.kind, checker.probe = ["UP"], "FULL", "runner2"
-    finish(scans, 2)
-    checker.outcomes, checker.probe = ["ENVIRONMENT_ERROR"], PROBE
-    run = scans.create(datetime.now(UTC).date() - timedelta(days=1))
-    from app.domain import AssetError
+    for day, outcomes in ((6, ["UNKNOWN", "UP"]), (5, ["UNKNOWN", "UNKNOWN"])):
+        checker.outcomes = outcomes  # A failed first attempt must not count separately.
+        finish(scans, day)
+    node = Catalog(service, monitor_settings).nodes()["items"][0]["id"]
 
-    with pytest.raises(AssetError):
-        scans.run_shard(run["id"], 0)
-    with service.sessions() as session:
-        summary = session.scalars(
-            sa.select(RunnerNodeSummary).where(RunnerNodeSummary.probe_key == PROBE)
-        ).one()
-        assert summary.sample_count == 2 and summary.success_rate == summary.timeout_rate == 0.5
-        assert summary.http_p50_ms == summary.http_p95_ms == 20
-        assert (
-            session.scalars(
-                sa.select(RunnerNodeSummary).where(RunnerNodeSummary.probe_key == "runner2")
-            )
-            .one()
-            .sample_count
-            == 1
-        )
-    # Refresh after aging one full sample out of the measurement window.
+    def recent():
+        return Catalog(service, monitor_settings).node(node)["observations"]
+
+    assert (recent()["success_rate"], recent()["http_p95_ms"]) == (0.5, 20)
     with service.sessions.begin() as session:
         oldest = session.scalars(sa.select(Result).order_by(Result.id)).first()
         session.execute(
@@ -245,14 +244,7 @@ def test_runner_statistics_use_final_full_outcomes_same_probe_and_window(service
             .where(Result.scan_run_id == oldest.scan_run_id)
             .values(checked_at=datetime.now(UTC) - timedelta(days=8))
         )
-    with service.sessions.begin() as session:
-        session.execute(sa.text("SELECT nodema_refresh_runner_summaries(array_agg(id)) FROM nodes"))
-    with service.sessions() as session:
-        summary = session.scalars(
-            sa.select(RunnerNodeSummary).where(RunnerNodeSummary.probe_key == PROBE)
-        ).one()
-        assert summary.sample_count == 1 and summary.success_rate == 0
-    assert Catalog(service, monitor_settings).nodes()["total"] == 1
+    assert recent()["success_rate"] == 0 and recent()["weekly_check"] is False
 
 
 def test_slow_preflights_keep_the_shard_lease_alive(service, monitor_settings, monkeypatch):

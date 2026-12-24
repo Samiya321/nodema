@@ -327,7 +327,6 @@ export interface NodeDetail extends GradingEvidenceSummary {
   endpoint_verified?: boolean | null;
   access_evidence?: AccessEvidence | null;
   unreachable?: boolean | null;
-  grade_unreachable?: boolean | null;
   avail_7d?: number;
   checked_7d?: number;
   entry_country?: string | null;
@@ -362,8 +361,6 @@ export interface NodeDetail extends GradingEvidenceSummary {
   udp_success_at?: string | null;
   udp_exit_ip?: string | null;
   http_duration_ms?: number | null;
-  http_p95_ms?: number | null;
-  success_rate?: number | null;
   first_seen_at?: string | null;
   age_days?: number | null;
   available_days?: number | null;
@@ -372,7 +369,6 @@ export interface NodeDetail extends GradingEvidenceSummary {
   measurement_kind?: string | null;
   last_checked_at?: string | null;
   last_error_code?: string | null;
-  next_full_check_at?: string | null;
   published_observation?: {
     checked_at?: string;
     status?: NodeStatus;
@@ -387,6 +383,9 @@ export interface NodeDetail extends GradingEvidenceSummary {
     precheck_metadata?: AttemptEvidence;
   } | null;
   observations?: {
+    weekly_check?: boolean;
+    success_rate?: number | null;
+    http_p95_ms?: number | null;
     failures?: number | null;
     last_actual_at?: string | null;
     previous_success_http?: {ms: number; at: string} | null;

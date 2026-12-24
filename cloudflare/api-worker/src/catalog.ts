@@ -31,20 +31,9 @@ export const filterKeys = new Set([
   "source_id",
   "enabled",
   "eligible",
-  "probe_key",
-  "grade",
-  "confidence",
-  "line_type",
-  "line_claim",
-  "evidence_level",
-  "tags",
-  "operator",
-  "min_success_rate",
-  "max_timeout_rate",
+  "archived",
   "max_http_ms",
   "max_current_http_ms",
-  "max_http_p95_ms",
-  "min_samples",
   "min_age_days",
   "min_checked_days",
   "min_available_days",
@@ -71,6 +60,7 @@ export const filterKeys = new Set([
 ]);
 const booleanKeys = [
   "eligible",
+  "archived",
   "enabled",
   "exit_ip_proxy",
   "cross_border",
@@ -93,7 +83,7 @@ export function filtersFromParams(params: URLSearchParams): Row {
       if (!["true", "false"].includes(value))
         throw new SafeError("INVALID_NODE_QUERY");
       result[key] = value === "true";
-    } else if (key === "tags" || key === "quality_buckets")
+    } else if (key === "quality_buckets")
       result[key] = value
         .split(",")
         .map((v) => v.trim())
@@ -174,7 +164,8 @@ export async function catalogOverview(
 ) {
   return (
     await rows(
-      `WITH data AS (SELECT status,eligible,exit_country,node_group FROM nodema_catalog($1,$2,'GENERAL'))
+      `WITH data AS (SELECT CASE WHEN archived THEN 'ARCHIVED' ELSE status END AS status,
+      eligible AND NOT archived AS eligible,exit_country,node_group FROM nodema_catalog($1,$2))
     SELECT jsonb_build_object('total',(SELECT count(*) FROM data),
       'groups',coalesce((SELECT jsonb_object_agg(node_group,jsonb_build_object('total',total,'eligible',eligible,'statuses',statuses))
         FROM (SELECT node_group,sum(n)::int total,sum(e)::int eligible,jsonb_object_agg(status,n) statuses

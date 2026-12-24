@@ -96,6 +96,8 @@ def test_partial_keeps_old_links_and_full_snapshot_reconciles(service, fixture_b
     service.sync_source(other)
     service.update_source(source, payload=a + b"vmess://invalid\n")
     assert service.sync_source(source)["status"] == "PARTIAL"
+    assert service.sync_source(source)["status"] == "UNCHANGED"
+    assert service.get_source(source)["last_sync_status"] == "PARTIAL"
     with service.sessions() as session:
         assert (
             session.scalar(

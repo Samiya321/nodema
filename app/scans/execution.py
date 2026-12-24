@@ -156,8 +156,6 @@ class ExecutionMixin:
                 context = dict(
                     round_id=str(run_id),
                     force_full=run.force_full,
-                    next_full_check_at=current.next_full_check_at if current else None,
-                    probe_key=current.probe_key if current else None,
                     retry_echo_timeout=bool(
                         current
                         and current.status in ("UP", "DEGRADED")
@@ -215,7 +213,7 @@ class ExecutionMixin:
     ):
         """Keep every worker busy (no per-batch barrier); persist results in small chunks.
 
-        With batching, workers first prepare nodes (DNS, TCP, cooldown); prepared nodes
+        With batching, workers first prepare nodes (DNS, TCP); prepared nodes
         are loaded batching.size at a time into a shared runtime and probed there.
         """
         window = max(1, executor._max_workers) * 2

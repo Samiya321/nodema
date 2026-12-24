@@ -15,7 +15,7 @@ import { handleScans } from "./scans-api.js";
 import { runScheduled } from "./schedule.js";
 import { handleSources } from "./sources-api.js";
 
-const SCHEMA_REVISION = "0030_grading_evidence";
+const SCHEMA_REVISION = "0031_lean_catalog";
 export async function handle(
   request: Request,
   env: Env,

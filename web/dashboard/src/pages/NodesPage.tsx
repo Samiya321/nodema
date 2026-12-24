@@ -18,7 +18,6 @@ import { errorText } from "../lib/errors";
 import {
   ALL,
   API_NODE_KEYS,
-  AVAILABLE,
   NODE_COLUMNS,
   NODE_SQL_SORT,
   PERCENT_KEYS,
@@ -26,6 +25,7 @@ import {
   filterLabel,
   legacyBucketsFromParams,
   sortNodeItems,
+  statusFilters,
   type NodeSortKey,
   type SortDir,
 } from "../lib/filters";
@@ -81,11 +81,6 @@ const QUICK_TOGGLES: ReadonlyArray<{
     test: (n) => n.exit_ip_type === "RESIDENTIAL",
   },
 ];
-
-function stripStatusForApi(filters: Record<string, string>): Record<string, string> {
-  const { status = AVAILABLE, ...rest } = filters;
-  return status === ALL ? rest : { ...rest, status };
-}
 
 interface LoadedNodesState {
   items: NodeListItem[];
@@ -157,7 +152,7 @@ export function NodesPage({
   }, [filters, params]);
 
   const listQuery = useMemo(() => {
-    const q = stripStatusForApi(apiFilters);
+    const q = statusFilters(apiFilters);
     if (quickSet.has("udp")) q.udp = "true";
     if (quickSet.has("home")) q.exit_ip_type = "RESIDENTIAL";
     if (chosenBuckets.size) q.quality_buckets = [...chosenBuckets].join(",");
@@ -204,9 +199,10 @@ export function NodesPage({
     if (data) setRefreshing(true);
     else setLoading(true);
     setError(null);
+    const leaving = new AbortController();
 
     const work = view
-      ? fetchCompactCollection(stripStatusForApi(apiFilters)).then((res) => ({
+      ? fetchCompactCollection(statusFilters(apiFilters), leaving.signal).then((res) => ({
           items: res.items,
           total: res.items.length,
           page: 0,
@@ -234,7 +230,7 @@ export function NodesPage({
         setError(null);
       },
       (err: unknown) => {
-        if (reqId !== reqIdRef.current) return;
+        if (leaving.signal.aborted) return;
         if (err instanceof ApiError && (err.status === 401 || err.code === "SESSION_ENDED")) return;
         const msg = errorText(err instanceof ApiError ? err.code : "OPERATION_FAILED");
         setLoading(false);
@@ -247,6 +243,7 @@ export function NodesPage({
         }
       },
     );
+    return () => leaving.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queryKey]);
 

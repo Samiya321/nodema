@@ -111,7 +111,6 @@ class PublicationMixin:
                 # environment fault can never publish a batch of DOWN nodes.
                 self._publish(session, run, partial=True, report=report)
                 return self._run_dto(run)
-            # Runner summaries only aggregate completed batches: mark it before publishing.
             run.status, run.error_summary = "COMPLETED", {}
             run.finished_at = run.finished_at or now()
             self._publish(session, run, partial=False, report=report)
@@ -130,17 +129,6 @@ class PublicationMixin:
                 raise AssetError("SCAN_RESULT_MISSING")
             if not count:
                 return
-        with _publication_stage("refresh_runner_summaries", report):
-            ids = (
-                sa.select(sa.func.array_agg(results.c.node_id))
-                if partial
-                else sa.select(sa.func.array_agg(ScanItem.node_id)).where(
-                    ScanItem.scan_run_id == run.id
-                )
-            )
-            session.execute(
-                sa.select(sa.func.nodema_refresh_runner_summaries(ids.scalar_subquery()))
-            )
         # Exit countries just changed: relay entries may now qualify as airport nodes.
         with _publication_stage("classify_shared_credentials", report):
             session.execute(sa.text("SELECT nodema_mark_shared_credentials()"))
@@ -172,7 +160,6 @@ class PublicationMixin:
             "entry_asn": result.entry_asn,
             "probe_key": result.probe_key,
             "measurement_kind": result.measurement_kind,
-            "next_full_check_at": sa.null(),
             "udp_status": result.udp_status,
             "udp_duration_ms": result.udp_duration_ms,
             "udp_exit_ip": result.udp_exit_ip,
@@ -190,35 +177,10 @@ class PublicationMixin:
         updates["udp_success_at"] = sa.func.coalesce(
             excluded.udp_success_at, NodeCurrentStatus.udp_success_at
         )
-        same_probe = excluded.probe_key == NodeCurrentStatus.probe_key
-        skipped = (excluded.measurement_kind == "SKIPPED") & same_probe
-        failures = sa.case(
-            (skipped, NodeCurrentStatus.consecutive_failures),
-            (
-                excluded.status == "DOWN",
-                sa.case((same_probe, NodeCurrentStatus.consecutive_failures + 1), else_=1),
-            ),
+        updates["consecutive_failures"] = sa.case(
+            (excluded.measurement_kind == "SKIPPED", NodeCurrentStatus.consecutive_failures),
+            (excluded.status == "DOWN", NodeCurrentStatus.consecutive_failures + 1),
             else_=0,
-        )
-        updates["consecutive_failures"] = failures
-        hours = sa.func.least(
-            self.settings.failure_cooldown_max_hours,
-            self.settings.failure_cooldown_base_hours
-            * sa.func.power(
-                2, sa.func.least(30, failures - self.settings.failure_cooldown_threshold)
-            ),
-        )
-        updates["next_full_check_at"] = sa.case(
-            (skipped, NodeCurrentStatus.next_full_check_at),
-            (
-                sa.and_(
-                    self.settings.failure_cooldown_enabled,
-                    excluded.status == "DOWN",
-                    failures >= self.settings.failure_cooldown_threshold,
-                ),
-                excluded.last_checked_at + hours * sa.text("INTERVAL '1 hour'"),
-            ),
-            else_=None,
         )
         for key in (
             "last_exit_ip",

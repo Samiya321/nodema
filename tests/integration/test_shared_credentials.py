@@ -5,6 +5,7 @@ import sqlalchemy as sa
 
 from app.domain import SourceType, credential_key
 from app.nodes.catalog import Catalog
+from tests.support import CatalogReader
 
 pytestmark = pytest.mark.integration
 SHARED = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
@@ -32,7 +33,7 @@ def test_shared_credentials_make_airport_nodes(service, monitor_settings):
     with service.sessions() as session:
         rows = session.execute(
             sa.text(
-                "SELECT n.credential_key, sc.node_group, sc.credential_shared,"
+                "SELECT n.credential_key, sc.node_group, n.credential_shared,"
                 # The migration's backfill expression must agree with the Python helper.
                 " md5(CASE WHEN n.protocol IN ('vless','vmess') THEN 'uuid:'"
                 "||lower(convert_from(n.config_data,'UTF8')::jsonb->>'uuid')"
@@ -45,6 +46,10 @@ def test_shared_credentials_make_airport_nodes(service, monitor_settings):
     for row in rows:
         groups.setdefault(row.credential_key, set()).add((row.node_group, row.credential_shared))
     assert groups[credential_key({"protocol": "vless", "uuid": SHARED})] == {("AIRPORT", True)}
+    shared = sum(row.credential_shared for row in rows)
+    catalog = CatalogReader(service, monitor_settings)
+    assert catalog.nodes(archived=True)["total"] == shared > 0  # never tested: out of the way
+    assert catalog.nodes(archived=False)["total"] == len(rows) - shared
     assert groups[credential_key({"protocol": "vmess", "uuid": FEW})] == {("SELF_HOSTED", False)}
     assert groups[credential_key({"protocol": "vless", "uuid": ONE_HOST})] == {
         ("SELF_HOSTED", False)

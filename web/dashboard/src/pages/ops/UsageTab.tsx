@@ -116,7 +116,7 @@ export function UsageTab({
           <dd>{formatPercent(data.executions.failure_ratio)}</dd>
         </div>
         <div
-          title={`入口连不上 ${formatNumber(data.totals.preflight_skips)} 次，连续失败冷却中 ${formatNumber(data.totals.cooldown_skips)} 次`}
+          title={`入口连不上 ${formatNumber(data.totals.preflight_skips)} 次，旧规则下暂停复查 ${formatNumber(data.totals.cooldown_skips)} 次`}
         >
           <dt>跳过</dt>
           <dd>

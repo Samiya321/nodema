@@ -27,7 +27,8 @@ from app.scans.common import now, scope_clause
 
 class PlanningMixin:
     def create(self, scan_date: date | None = None, *, scope="ALL", manual=False, node_ids=None):
-        """Daily/supplemental runs test each node once per day; manual runs always retest.
+        """Daily/supplemental runs test each node once per day (nodes failing for a week:
+        once per week); manual runs always retest.
 
         Manual runs skip only nodes still pending in another unfinished batch.
         """
@@ -79,6 +80,7 @@ class PlanningMixin:
                     Node.enabled.is_(True),
                     scope_filter,
                     ~reserved,
+                    sa.true() if manual else sa.func.nodema_check_due(Node.id, scan_date),
                     # One array parameter, so tens of thousands of ids stay one bind value.
                     Node.id == sa.any_(sa.literal(node_ids, type_=ARRAY(sa.Uuid)))
                     if node_ids

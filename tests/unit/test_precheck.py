@@ -2,7 +2,6 @@ import copy
 import errno
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
-from datetime import UTC, datetime, timedelta
 
 import dns.exception
 import dns.resolver
@@ -185,31 +184,6 @@ def test_gating_sample_and_force_full_preserve_only_https_as_up(monitor_settings
         sampled = health.check(identity, "N1")
         assert sampled.status == "UP" and sampled.measurement_kind == "FULL"
         assert health.metrics["full_samples"] == health.runtime.starts == 1
-
-
-def test_cooldown_is_probe_specific_and_sampled_recovery_is_full(monitor_settings, fixture_bytes):
-    from app.parsers import parse_document
-
-    identity = parse_document(fixture_bytes("sample_vless.txt")).nodes[0].identity
-    settings = monitor_settings.model_copy(
-        update={"failure_cooldown_enabled": True, "precheck_sample_rate": 0}
-    )
-    health = checker(settings)
-    context = {
-        "next_full_check_at": datetime.now(UTC) + timedelta(hours=1),
-        "probe_key": health.probe_key,
-    }
-    health.set_context(**context)
-    result = health.check(identity, "N1")
-    assert result.status == "UNKNOWN" and result.measurement_kind == "SKIPPED"
-    assert health.runtime.starts == 0
-    health.set_context(**{**context, "probe_key": "different-runner"})
-    assert health.check(identity, "N1").status == "UP"
-    health.set_context(**context)
-    health.settings = settings.model_copy(update={"precheck_sample_rate": 1})
-    assert health.check(identity, "N1").status == "UP"
-    assert health.metrics["full_samples"] == 1
-    assert health.runtime.hosts[identity["server_host"]] == ["198.51.100.1", "2001:db8::1"]
 
 
 def test_quic_never_gated_by_tcp(monitor_settings, fixture_bytes):

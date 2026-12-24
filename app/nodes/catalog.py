@@ -37,20 +37,9 @@ FILTER_KEYS = {
     "source_id",
     "enabled",
     "eligible",
-    "probe_key",
-    "grade",
-    "confidence",
-    "line_type",
-    "line_claim",
-    "evidence_level",
-    "tags",
-    "operator",
-    "min_success_rate",
-    "max_timeout_rate",
+    "archived",
     "max_http_ms",
     "max_current_http_ms",
-    "max_http_p95_ms",
-    "min_samples",
     "min_age_days",
     "min_checked_days",
     "min_available_days",
@@ -78,6 +67,7 @@ FILTER_KEYS = {
 BOOLEAN_KEYS = (
     "enabled",
     "eligible",
+    "archived",
     "exit_ip_proxy",
     "cross_border",
     "unreachable",
@@ -211,10 +201,6 @@ class Catalog:
                 "last_checked_at",
                 "last_success_at",
                 "exit_observed_at",
-                "next_full_check_at",
-                "evidence_updated_at",
-                "metrics_updated_at",
-                "evaluated_at",
                 "route_measured_at",
                 "access_measured_at",
                 "grade_computed_at",
@@ -232,8 +218,9 @@ class Catalog:
         with self.sessions() as session:
             lineage, observations, classification = session.execute(
                 sa.text("""SELECT nodema_node_lineage(:id),
-                  nodema_node_observations(:id) || nodema_observation_evidence(:id),
-                  (SELECT to_jsonb(c)-'node_id'-'provider_id'-'credential_shared'
+                  nodema_node_observations(:id) || nodema_observation_evidence(:id)
+                    || nodema_recent_checks(:id),
+                  (SELECT to_jsonb(c)-'node_id'-'provider_id'
                    FROM nodema_node_classification c WHERE c.node_id=:id)"""),
                 {"id": node_id},
             ).one()

@@ -18,7 +18,7 @@ def now():
 
 
 SCOPES = ("ALL", "SELF_HOSTED", "AIRPORT")
-# Single definition shared with the dashboard/export catalog (nodema_catalog_base).
+# Single definition shared with the dashboard/export catalog (nodema_catalog).
 node_scope = sa.table(
     "nodema_node_scope",
     sa.column("node_id"),

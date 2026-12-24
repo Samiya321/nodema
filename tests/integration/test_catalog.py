@@ -63,17 +63,17 @@ def test_catalog_filters_sort_nulls_and_stable_pagination_apply_to_exports(
         entry_country="SG",
         exit_asn=64520,
         entry_ip="198.51.100.1",
-        min_success_rate=0.9,
-        sort="http_p95_ms:desc,short_id:asc",
+        min_lifetime_availability=0.9,
+        sort="current_http_ms:desc,short_id:asc",
     )
     assert filtered["total"] == 2
-    assert [n["http_p95_ms"] for n in filtered["items"]] == [50, 10]
+    assert [n["current_http_ms"] for n in filtered["items"]] == [50, 10]
     assert len(catalog.nodes(offset=1, limit=1)["items"]) == 1
     assert catalog.nodes(entry_asn=64520)["total"] == 0  # Entry and exit are independent.
     assert catalog.nodes(asn=64520)["total"] == 2
     exports = ExportClient(service, monitor_settings)
     artifact = exports.create(
-        "json", {"sort": "http_p95_ms:asc", "limit": 1, "source_id": str(source)}, build=True
+        "json", {"sort": "current_http_ms:asc", "limit": 1, "source_id": str(source)}, build=True
     )
     assert artifact["node_count"] == 1
     data, _, _ = exports.download(artifact["id"], artifact["token"])
@@ -157,7 +157,7 @@ def test_catalog_projection_allows_postgres_to_push_down_index_filters(
         session.execute(sa.text("SET LOCAL enable_seqscan=off"))
         plan = session.scalar(
             sa.text("""EXPLAIN (FORMAT JSON)
-            SELECT id FROM nodema_catalog(36,'{SHORT_ID}','GENERAL')
+            SELECT id FROM nodema_catalog(36,'{SHORT_ID}')
             WHERE protocol='vless' ORDER BY short_id LIMIT 10""")
         )[0]["Plan"]
 
@@ -184,11 +184,12 @@ def test_database_names_escape_braces_and_query_rejects_invalid_ranges(
     for filters in (
         [],
         {"entry_asn": None},
-        {"min_success_rate": 1.1},
-        {"max_timeout_rate": 2},
+        {"min_avail_7d": 1.1},
+        {"max_peak_loss": 2},
         {"server_port": 65536},
-        {"min_samples": 1.5},
-        {"tags": [123]},
+        {"min_age_days": 1.5},
+        {"quality_buckets": [123]},
+        {"archived": "yes"},
         {"entry_ip": {}},
         {"last_checked_after": "2026-11-09"},
     ):
@@ -228,7 +229,8 @@ def test_export_projection_omits_large_observation_details_and_evidence(
             ),
             params,
         )
-        assert report["items"][0]["grade"] == "U"
+        assert report["items"][0]["server_host"]
         assert "precheck_metadata" not in report["items"][0]
         assert len(json.dumps(report)) < 2000
-    assert len(json.dumps(catalog.nodes(id=str(node["id"])), default=str)) > 1_000_000
+    assert len(json.dumps(catalog.nodes(id=str(node["id"])), default=str)) < 5000
+    assert len(json.dumps(catalog.node(node["id"]), default=str)) > 1_000_000

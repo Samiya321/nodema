@@ -453,14 +453,19 @@ class AssetService:
             )
             stored_data = sa.case((cached_failure, None), else_=stored_data)
         with self.sessions() as session:
+            # The same body with the same unreadable lines has nothing new to store either.
+            partial = Source.last_sync_status == "PARTIAL"
             source = session.execute(
                 sa.select(
                     Source.enabled,
                     Source.revision,
                     Source.type,
                     Source.format_hint,
-                    Source.applied_hash,
-                    Source.parser_version,
+                    sa.case((partial, Source.content_hash), else_=Source.applied_hash),
+                    sa.case(
+                        (partial, Source.last_parse_summary["parser_version"].astext),
+                        else_=Source.parser_version,
+                    ),
                     Source.detected_kind,
                     Source.user_agent,
                     stored_data,
@@ -624,6 +629,8 @@ class AssetService:
                     .where(NodeSource.source_id == source_id, NodeSource.is_present.is_(True))
                     .values(last_seen_at=now)
                 )
+                if source.last_sync_status == "PARTIAL":
+                    return {"source_id": source_id, "status": "UNCHANGED", "parsed": False}
                 source.last_sync_status, source.last_error_code = "SUCCESS", None
                 source.last_parse_summary = {
                     **(report.summary() if report else {}),
@@ -783,7 +790,11 @@ class AssetService:
             source.last_synced_at = now
         source.last_sync_status = "SUCCESS" if report.complete else "PARTIAL"
         source.last_error_code = None if report.complete else "PARTIAL_PARSE"
-        source.last_parse_summary = {**report.summary(), "info_nodes": info_nodes}
+        source.last_parse_summary = {
+            **report.summary(),
+            "info_nodes": info_nodes,
+            "parser_version": PARSER_VERSION,
+        }
         return {
             "source_id": source.id,
             "status": source.last_sync_status,

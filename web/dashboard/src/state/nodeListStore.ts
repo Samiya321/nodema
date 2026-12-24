@@ -157,6 +157,7 @@ export async function fetchDashboardPage(
 
 export async function fetchCompactCollection(
   filters: Record<string, string>,
+  signal: AbortSignal,
 ): Promise<{ items: NodeListItem[]; vantage: Vantage; at: number }> {
   const key = JSON.stringify(filters);
   const revision = getReadRevision();
@@ -180,17 +181,16 @@ export async function fetchCompactCollection(
           offset: String(offset),
           limit: String(FETCH_PAGE),
         }).toString(),
+      { signal },
     );
 
+  // One page at a time: every page is a full query on a small database.
   const first = await fetchPage(0);
-  const offsets: number[] = [];
+  const items = unpackPositionalNodes(first);
   for (let offset = FETCH_PAGE; offset < first.total; offset += FETCH_PAGE) {
-    offsets.push(offset);
+    const next = await fetchPage(offset, { ...filters, vantage: first.vantage });
+    items.push(...unpackPositionalNodes(next));
   }
-  const rest = await Promise.all(
-    offsets.map((offset) => fetchPage(offset, { ...filters, vantage: first.vantage })),
-  );
-  const items = [first, ...rest].flatMap(unpackPositionalNodes);
   const at = Date.now();
   if (revision === getReadRevision()) {
     compactCache = { key, revision, at, items, vantage: first.vantage };

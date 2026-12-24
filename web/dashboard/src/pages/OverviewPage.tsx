@@ -338,7 +338,8 @@ function AttentionCard({
 function GroupAssetCard({ groupKey, data }: { groupKey: "SELF_HOSTED" | "AIRPORT"; data?: GroupSummary }) {
   const statuses = data?.statuses || {};
   const up = (statuses.UP || 0) + (statuses.DEGRADED || 0);
-  const total = data?.total || 0;
+  const archived = statuses.ARCHIVED || 0;
+  const total = (data?.total || 0) - archived;
   const pctAvailable = total > 0 ? ((up / total) * 100).toFixed(1) + "%" : null;
   const rows: Array<[string, number, Tone, string]> = [
     ["可用", up, "ok", "AVAILABLE"],
@@ -346,6 +347,7 @@ function GroupAssetCard({ groupKey, data }: { groupKey: "SELF_HOSTED" | "AIRPORT
     ["未检测", statuses.UNKNOWN || 0, "mute", "UNKNOWN"],
     ["已过期", statuses.STALE || 0, "mute", "STALE"],
     ["不支持", statuses.UNSUPPORTED || 0, "mute", "UNSUPPORTED"],
+    ...(archived > 0 ? [["已归档", archived, "mute", "ARCHIVED"] as [string, number, Tone, string]] : []),
   ];
 
   return (

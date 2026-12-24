@@ -4,6 +4,7 @@ import {
   legacyBucketsFromParams,
   seedExportFiltersFromParams,
   sortNodeItems,
+  statusFilters,
 } from "../lib/filters";
 import {
   classificationLabel,
@@ -33,6 +34,16 @@ describe("format helpers", () => {
     expect(
       classificationLabel({ classification_basis: "SHARED_CREDENTIAL", node_group: "AIRPORT" }),
     ).toBe("共享推定");
+  });
+});
+
+describe("archived nodes", () => {
+  it("stay hidden unless chosen or inside one source", () => {
+    expect(statusFilters({})).toEqual({ status: "AVAILABLE" });
+    expect(statusFilters({ status: "ALL" })).toEqual({ archived: "false" });
+    expect(statusFilters({ status: "UNKNOWN" })).toEqual({ status: "UNKNOWN", archived: "false" });
+    expect(statusFilters({ status: "ALL", source_id: "s" })).toEqual({ source_id: "s" });
+    expect(statusFilters({ status: "ARCHIVED", q: "x" })).toEqual({ q: "x", archived: "true" });
   });
 });
 

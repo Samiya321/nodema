@@ -125,7 +125,7 @@ def test_grades_are_computed_filtered_sorted_and_explained(
             {"f": '{"vantage":"CN"}'},
         )
         fields = compact["fields"]
-        assert fields[-25:] == [
+        assert fields[-26:] == [
             "quality_grade",
             "quality_score",
             "peak_rtt_ms",
@@ -151,6 +151,7 @@ def test_grades_are_computed_filtered_sorted_and_explained(
             "success_http_ms",
             "success_http_at",
             "retained_http_ms",
+            "archived",
         ]
         assert compact["items"][0][fields.index("quality_grade")] == "S"
         access = session.scalar(sa.text("SELECT nodema_node_access(:id)"), {"id": node["id"]})
@@ -349,7 +350,7 @@ def test_only_current_http_can_match_a_current_duration_filter(
             {"id": node["id"]},
         )
     detail = catalog.node(node["id"])
-    assert detail["current_http_ms"] is None and detail["retained_http_ms"] is not None
+    assert detail["current_http_ms"] is None and detail["http_duration_ms"] is not None
     assert detail["attempt_ms"] == 1800
     assert catalog.page({"max_current_http_ms": 100})["total"] == 1
     assert catalog.page({"max_http_ms": 100})["total"] == 2

@@ -123,8 +123,8 @@ export async function handleNodes(
       if (!node) throw new SafeError("NODE_NOT_FOUND", 404);
       const detail = (await rows(
         `SELECT nodema_node_lineage($1) AS lineage,
-          nodema_node_observations($1) || nodema_observation_evidence($1) AS observations,
-          (SELECT to_jsonb(c)-'node_id'-'provider_id'-'credential_shared'
+          nodema_node_observations($1) || nodema_observation_evidence($1) || nodema_recent_checks($1) AS observations,
+          (SELECT to_jsonb(c)-'node_id'-'provider_id'
            FROM nodema_node_classification c WHERE c.node_id=$1) AS classification`,
         [id],
       ))[0];

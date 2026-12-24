@@ -329,7 +329,7 @@ print(json.dumps(s.sync_source(UUID('${sourceId}')),default=str))`),
         assert.equal(outdated.checks.schema, false);
       } finally {
         await db.query(
-          "UPDATE alembic_version SET version_num='0030_grading_evidence'",
+          "UPDATE alembic_version SET version_num='0031_lean_catalog'",
         );
         await db.end();
       }
@@ -780,11 +780,11 @@ for i in range(3):
  run=scans.create(now().date()-timedelta(days=i))
  for shard in scans.get(run['id'])['shards']:scans.run_shard(run['id'],shard['shard_no'])
  scans.finalize(run['id'])`);
-  const query = `source_id=${source.id}&entry_asn=64510&exit_asn=64520&entry_ip=198.51.100.1&sort=http_p95_ms:desc,short_id:asc`;
+  const query = `source_id=${source.id}&entry_asn=64510&exit_asn=64520&entry_ip=198.51.100.1&sort=current_http_ms:desc,short_id:asc`;
   const first = await (await request("/api/nodes?" + query)).json();
   assert.equal(first.total, 2);
   assert.deepEqual(
-    first.items.map((n) => n.http_p95_ms),
+    first.items.map((n) => n.current_http_ms),
     [50, 10],
   );
   for (const format of ["json", "csv", "mihomo", "singbox", "uri"]) {
@@ -794,7 +794,7 @@ for i in range(3):
         format,
         filters: {
           source_id: source.id,
-          sort: "http_p95_ms:asc",
+          sort: "current_http_ms:asc",
           limit: 1,
         },
       },

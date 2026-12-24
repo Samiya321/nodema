@@ -129,7 +129,6 @@ class Node(Base):
             "protocol IN ('shadowsocks','trojan','anytls','hysteria2','vmess','vless')",
             name="protocol",
         ),
-        sa.CheckConstraint("line_type = 'UNKNOWN'", name="line_type"),
         sa.Index("idx_nodes_enabled", "enabled"),
         sa.Index("idx_nodes_protocol", "protocol"),
         sa.Index("idx_nodes_endpoint", "server_host", "server_port"),
@@ -141,10 +140,6 @@ class Node(Base):
             postgresql_where=sa.text("credential_key IS NOT NULL"),
         ),
         sa.CheckConstraint("credential_key ~ '^[0-9a-f]{32}$'", name="credential_key"),
-        sa.CheckConstraint(
-            "classification_override IN ('SELF_HOSTED','AIRPORT')", name="classification_override"
-        ),
-        sa.CheckConstraint("char_length(classification_note)<=160", name="classification_note"),
         sa.CheckConstraint(
             "checked_days>=0 AND available_days>=0 AND available_days<=checked_days",
             name="lifetime_days",
@@ -164,10 +159,6 @@ class Node(Base):
     credential_key: Mapped[str | None] = mapped_column(sa.Text)
     # Set by nodema_mark_shared_credentials(): >=5 nodes on >=2 servers share the key.
     credential_shared: Mapped[bool] = mapped_column(server_default=sa.false())
-    classification_override: Mapped[str | None] = mapped_column(sa.Text)
-    classification_note: Mapped[str | None] = mapped_column(sa.Text)
-    classification_updated_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
-    line_type: Mapped[str] = mapped_column(sa.Text, server_default="UNKNOWN")
     enabled: Mapped[bool] = mapped_column(server_default=sa.true())
     checked_days: Mapped[int] = mapped_column(server_default="0")
     available_days: Mapped[int] = mapped_column(server_default="0")
@@ -345,7 +336,6 @@ class NodeCurrentStatus(Base):
     entry_country: Mapped[str | None] = mapped_column(sa.Text)
     entry_asn: Mapped[int | None] = mapped_column(sa.BigInteger)
     probe_key: Mapped[str] = mapped_column(sa.Text, server_default="legacy")
-    next_full_check_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     measurement_kind: Mapped[str] = mapped_column(sa.Text, server_default="FULL")
     last_exit_asn_org: Mapped[str | None] = mapped_column(sa.Text)
     udp_status: Mapped[str | None] = mapped_column(sa.Text)
@@ -473,62 +463,6 @@ class NodeShareLink(Base):
     error_code: Mapped[str | None] = mapped_column(sa.Text)
     omitted: Mapped[str | None] = mapped_column(sa.Text)
     created_at: Mapped[datetime] = mapped_column(
-        sa.DateTime(timezone=True), server_default=sa.func.now()
-    )
-
-
-class NodeAnnotation(Base):
-    __tablename__ = "node_annotations"
-    __table_args__ = (
-        sa.Index("idx_annotations_tags", "tags", postgresql_using="gin"),
-        sa.CheckConstraint("line_claim IN ('UNKNOWN','IPLC','IEPL','CN2','OTHER')", name="claim"),
-        sa.CheckConstraint("evidence_level IN ('NONE','DECLARED','DOCUMENTED')", name="evidence"),
-        sa.CheckConstraint("manual_priority IN ('NONE','P1','P2','P3')", name="priority"),
-    )
-    node_id: Mapped[UUID] = mapped_column(sa.ForeignKey("nodes.id"), primary_key=True)
-    tags: Mapped[list] = mapped_column(JSONB, server_default=sa.text("'[]'::jsonb"))
-    line_claim: Mapped[str] = mapped_column(sa.Text, server_default="UNKNOWN")
-    evidence_level: Mapped[str] = mapped_column(sa.Text, server_default="NONE")
-    manual_priority: Mapped[str] = mapped_column(sa.Text, server_default="NONE")
-    operators: Mapped[list] = mapped_column(JSONB, server_default=sa.text("'[\"GENERAL\"]'::jsonb"))
-    reference_data: Mapped[bytes | None] = mapped_column(sa.LargeBinary)
-    evidence_updated_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
-    updated_at: Mapped[datetime] = mapped_column(
-        sa.DateTime(timezone=True), server_default=sa.func.now()
-    )
-
-
-class QualityPolicy(Base):
-    __tablename__ = "quality_policies"
-    __table_args__ = (sa.CheckConstraint("id = 1 AND version > 0", name="singleton"),)
-    id: Mapped[int] = mapped_column(sa.Integer, primary_key=True)
-    version: Mapped[int] = mapped_column(sa.Integer, server_default="1")
-    policy: Mapped[dict] = mapped_column(JSONB)
-    updated_at: Mapped[datetime] = mapped_column(
-        sa.DateTime(timezone=True), server_default=sa.func.now()
-    )
-
-
-class QualityPolicyRevision(Base):
-    __tablename__ = "quality_policy_revisions"
-    version: Mapped[int] = mapped_column(sa.Integer, primary_key=True)
-    policy: Mapped[dict] = mapped_column(JSONB)
-    created_at: Mapped[datetime] = mapped_column(
-        sa.DateTime(timezone=True), server_default=sa.func.now()
-    )
-
-
-class RunnerNodeSummary(Base):
-    __tablename__ = "runner_node_summaries"
-    node_id: Mapped[UUID] = mapped_column(sa.ForeignKey("nodes.id"), primary_key=True)
-    probe_key: Mapped[str] = mapped_column(sa.Text, primary_key=True)
-    sample_count: Mapped[int] = mapped_column(sa.Integer)
-    success_rate: Mapped[float | None] = mapped_column(sa.Float)
-    timeout_rate: Mapped[float | None] = mapped_column(sa.Float)
-    http_p50_ms: Mapped[float | None] = mapped_column(sa.Float)
-    http_p95_ms: Mapped[float | None] = mapped_column(sa.Float)
-    window_start: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
-    updated_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now()
     )
 
@@ -728,9 +662,6 @@ class DatabaseSample(Base):
     database_bytes: Mapped[int] = mapped_column(sa.BigInteger)
     table_bytes: Mapped[int] = mapped_column(sa.BigInteger)
     connections: Mapped[int]
-    transfer_bytes: Mapped[int | None] = mapped_column(sa.BigInteger)
-    transfer_limit_bytes: Mapped[int | None] = mapped_column(sa.BigInteger)
-    transfer_period_end: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
 
 
 class HostCapacitySample(Base):
