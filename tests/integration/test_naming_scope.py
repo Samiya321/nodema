@@ -339,3 +339,20 @@ def test_retention_shrinks_to_fit_the_storage_budget(service, monitor_settings):
         assert cleaned["detail_retention_days"] == 7
     finally:
         module.DETAIL_BYTES, module.STATS_BYTES = original
+
+
+def test_website_account_can_renumber_names_without_temporary_tables(service):
+    with service.sessions() as session:
+        database, schema = session.execute(
+            sa.text("SELECT current_database(), current_schema()")
+        ).one()
+        for statement in (
+            "CREATE ROLE naming_probe",
+            f'REVOKE TEMP ON DATABASE "{database}" FROM PUBLIC',
+            f'GRANT USAGE ON SCHEMA "{schema}" TO naming_probe',
+            f'GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA "{schema}" TO naming_probe',
+            "SET LOCAL ROLE naming_probe",
+        ):
+            session.execute(sa.text(statement))
+        assert session.scalar(sa.text("SELECT nodema_assign_names()")) == 0
+        session.rollback()

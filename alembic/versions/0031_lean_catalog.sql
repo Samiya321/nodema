@@ -372,19 +372,18 @@ CREATE OR REPLACE FUNCTION nodema_source_node_page(source_id uuid,fresh integer,
   WHERE v.id=c.node_id OFFSET 0) n
 $function$;
 
--- Same numbering as before; the list of names is computed once instead of five times.
+-- Same numbering as before; the list of names is computed once instead of five times. It is kept in
+-- an array because the website account may not create temporary tables.
 CREATE OR REPLACE FUNCTION nodema_assign_names() RETURNS integer LANGUAGE plpgsql AS $function$
-DECLARE changed integer; n integer;
+DECLARE changed integer; n integer; name_keys nodema_name_keys[];
 BEGIN
  PERFORM pg_advisory_xact_lock(hashtextextended(current_schema()||':nodema-names',0));
- DROP TABLE IF EXISTS pg_temp.name_keys;
- CREATE TEMP TABLE name_keys ON COMMIT DROP AS SELECT * FROM nodema_name_keys;
- ANALYZE pg_temp.name_keys;
- DELETE FROM name_servers s WHERE NOT EXISTS (SELECT 1 FROM pg_temp.name_keys k WHERE k.server_key=s.server_key);
+ name_keys := ARRAY(SELECT k FROM nodema_name_keys k);
+ DELETE FROM name_servers s WHERE NOT EXISTS (SELECT 1 FROM unnest(name_keys) k WHERE k.server_key=s.server_key);
  WITH servers AS (
    SELECT DISTINCT ON (server_key) server_key,exit_country,org_label,asn_label,
      min(short_id) OVER (PARTITION BY server_key) AS first_short_id
-   FROM pg_temp.name_keys
+   FROM unnest(name_keys)
    ORDER BY server_key,(exit_country IS NULL),(org_label IS NULL),(asn_label IS NULL),short_id
  ), moved AS MATERIALIZED (
    SELECT v.* FROM servers v LEFT JOIN name_servers s ON s.server_key=v.server_key
@@ -403,7 +402,7 @@ BEGIN
  ON CONFLICT (server_key) DO UPDATE SET exit_country=excluded.exit_country,org_label=excluded.org_label,
    asn_label=excluded.asn_label,seq=excluded.seq,assigned_at=now();
 
- DELETE FROM node_names nn WHERE NOT EXISTS (SELECT 1 FROM pg_temp.name_keys k WHERE k.node_id=nn.node_id);
+ DELETE FROM node_names nn WHERE NOT EXISTS (SELECT 1 FROM unnest(name_keys) k WHERE k.node_id=nn.node_id);
  GET DIAGNOSTICS changed = ROW_COUNT;
  INSERT INTO node_names AS target(node_id,entry_country,server_key,exit_country,org_label,asn_label,seq,variant)
  SELECT x.node_id,NULL,x.server_key,x.exit_country,x.org_label,x.asn_label,x.seq,
@@ -411,14 +410,13 @@ BEGIN
  FROM (SELECT k.node_id,s.server_key,s.exit_country,s.org_label,s.asn_label,s.seq,
      nodema_protocol_label(k.protocol) AS label,count(*) OVER (PARTITION BY k.server_key) AS members,
      row_number() OVER (PARTITION BY k.server_key,nodema_protocol_label(k.protocol) ORDER BY k.short_id) AS repeat
-   FROM pg_temp.name_keys k JOIN name_servers s ON s.server_key=k.server_key) x
+   FROM unnest(name_keys) k JOIN name_servers s ON s.server_key=k.server_key) x
  ON CONFLICT (node_id) DO UPDATE SET entry_country=NULL,server_key=excluded.server_key,
    exit_country=excluded.exit_country,org_label=excluded.org_label,asn_label=excluded.asn_label,
    seq=excluded.seq,variant=excluded.variant,assigned_at=now()
  WHERE ROW(target.server_key,target.exit_country,target.org_label,target.asn_label,target.seq,target.variant,target.entry_country)
    IS DISTINCT FROM ROW(excluded.server_key,excluded.exit_country,excluded.org_label,excluded.asn_label,excluded.seq,excluded.variant,NULL::text);
  GET DIAGNOSTICS n = ROW_COUNT;
- DROP TABLE pg_temp.name_keys;
  RETURN changed+n;
 END
 $function$;
