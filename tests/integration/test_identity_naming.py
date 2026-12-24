@@ -6,11 +6,11 @@ import pytest
 import sqlalchemy as sa
 
 from alembic import command
-from app.catalog import Catalog
 from app.database.models import NodeCurrentStatus
 from app.database.models import TestResult as ResultRow
-from app.naming import render_name
-from app.scans import ScanService
+from app.nodes.catalog import Catalog
+from app.nodes.naming import render_name
+from app.scans.service import ScanService
 from tests.integration.test_naming_scope import Checker, nodes, scan
 
 pytestmark = pytest.mark.integration

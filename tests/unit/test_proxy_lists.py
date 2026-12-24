@@ -3,8 +3,8 @@ import base64
 import pytest
 import yaml
 
-from app.conversion import to_mihomo
 from app.domain import AssetError
+from app.exports.conversion import to_mihomo
 from app.parsers import parse_document
 
 UUID = "00000000-0000-4000-8000-000000000001"
@@ -155,7 +155,7 @@ def test_substore_reality_metadata_does_not_overwrite_authentication():
 
 
 def test_shadowsocks_explicit_false_verification_is_preserved_for_mihomo():
-    from app.conversion import to_singbox, to_uri
+    from app.exports.conversion import to_singbox, to_uri
 
     raw = yaml.safe_dump(
         {

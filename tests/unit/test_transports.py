@@ -8,8 +8,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from app.conversion import to_mihomo, to_singbox, to_uri
 from app.domain import Unsupported
+from app.exports.conversion import to_mihomo, to_singbox, to_uri
 from app.parsers.core import parse_vless, parse_vmess
 
 UUID = "11111111-2222-4333-8444-555555555555"

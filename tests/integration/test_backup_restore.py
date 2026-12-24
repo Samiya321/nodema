@@ -9,10 +9,10 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.engine import make_url
 
-from app import backup
 from app.database.models import NodeDailyStats
 from app.database.session import make_engine
 from app.domain import SourceType
+from app.ops import backup
 
 pytestmark = pytest.mark.integration
 

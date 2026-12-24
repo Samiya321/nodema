@@ -4,9 +4,9 @@ import json
 
 import sqlalchemy as sa
 
-from app import diagnose
 from app.database.models import Source
 from app.domain import SourceType
+from app.ops import diagnose
 
 
 def test_group_saved_failures_without_exposing_snapshot(service):

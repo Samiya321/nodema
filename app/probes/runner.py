@@ -23,7 +23,7 @@ from app.database.models import (
     EntryRouteTrace,
 )
 from app.domain import AssetError
-from app.grading import CARRIERS, OVERSEAS, is_peak
+from app.nodes.grading import CARRIERS, OVERSEAS, is_peak
 from app.probes import globalping, planner
 from app.probes.policy import load_policy
 from app.probes.pool import ClientPool

@@ -8,7 +8,7 @@ from app.checker.health import Observation
 from app.database.models import Node, NodeCurrentStatus, NodeSource
 from app.domain import PROTOCOLS, SourceType
 from app.parsers import parse_document
-from app.scans import ScanService
+from app.scans.service import ScanService
 from tests.support import ExportClient
 
 pytestmark = pytest.mark.integration

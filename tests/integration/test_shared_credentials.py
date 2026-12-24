@@ -3,8 +3,8 @@
 import pytest
 import sqlalchemy as sa
 
-from app.catalog import Catalog
 from app.domain import SourceType, credential_key
+from app.nodes.catalog import Catalog
 
 pytestmark = pytest.mark.integration
 SHARED = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"

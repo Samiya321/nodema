@@ -25,7 +25,7 @@ from app.domain import (
 from app.ingestion.airport import is_info_node, parse_airport_headers
 from app.ingestion.children import apply_airport, materialize
 from app.ingestion.fetcher import Fetcher, subscription_url
-from app.naming import DEFAULT_TEMPLATE, render_name
+from app.nodes.naming import DEFAULT_TEMPLATE, render_name
 from app.parsers import PARSER_VERSION, parse_document
 from app.parsers.substore import parse_substore_index
 from app.security.crypto import FINGERPRINT_VERSION, canonical_json, fingerprint
@@ -386,7 +386,7 @@ class AssetService:
                 raise AssetError("FINGERPRINT_KEY_MISMATCH")
 
     def sync_source(self, source_id: UUID, *, force=False, timings=None):
-        from app.usage import Usage
+        from app.ops.usage import Usage
 
         event_id, started = uuid4(), utcnow()
         if hasattr(self.fetcher, "reset_metrics"):

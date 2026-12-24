@@ -17,8 +17,8 @@ from app.checker.health import Observation
 from app.database.models import NodeCurrentStatus, ScanShard
 from app.database.models import TestResult as HealthResult
 from app.domain import SourceType
-from app.scans import ScanService
-from app.usage import Usage
+from app.ops.usage import Usage
+from app.scans.service import ScanService
 
 pytestmark = pytest.mark.integration
 
@@ -63,7 +63,7 @@ from app.config import Settings
 from app.database.session import make_engine, session_factory
 from app.ingestion.service import AssetService
 from app.security.crypto import Cipher
-from app.scans import ScanService
+from app.scans.service import ScanService
 class Checker:
     calls=0
     lock=Lock()

@@ -18,7 +18,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.database.models import GradingPolicy, NodeGrade
 from app.database.recovery import reconnect
-from app.grading import (
+from app.nodes.grading import (
     CARRIERS,
     FAILURE_WINDOW,
     OVERSEAS,

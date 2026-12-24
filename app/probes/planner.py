@@ -18,7 +18,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from app.grading import BEIJING, CARRIERS, FAILURE_WINDOW, MIN_S_ACCESS_DAYS, OVERSEAS
+from app.nodes.grading import BEIJING, CARRIERS, FAILURE_WINDOW, MIN_S_ACCESS_DAYS, OVERSEAS
 
 CLOUDFLARE_ASN = 13335
 CF_PREFIX = "cf"

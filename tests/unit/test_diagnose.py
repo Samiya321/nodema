@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from app.conversion import to_mihomo
-from app.diagnose import _reason
 from app.domain import Unsupported, field_label
+from app.exports.conversion import to_mihomo
+from app.ops.diagnose import _reason
 
 UUID = "00000000-0000-4000-8000-000000000001"
 
@@ -90,7 +90,7 @@ def test_clash_unsupported_type_is_named():
 
 
 def test_mapping_features():
-    from app.diagnose import _features
+    from app.ops.diagnose import _features
 
     assert _features(vless(transport="raw")) == ["raw"]
     header = vless(transport="tcp", transport_options={"header_type": "http", "host": "a.example"})

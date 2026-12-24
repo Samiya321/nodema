@@ -5,10 +5,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import sqlalchemy as sa
 
-from app.catalog import Catalog
 from app.checker.health import Observation
 from app.domain import SourceType
-from app.scans import ScanService
+from app.nodes.catalog import Catalog
+from app.scans.service import ScanService
 
 pytestmark = pytest.mark.integration
 RELAY = "77777777-6666-4555-8444-333333333333"
@@ -103,7 +103,7 @@ def test_udp_results_are_published_filtered_and_remembered(service, monitor_sett
         )
     assert kept == 1
     # A subscription can keep only UDP-capable nodes (the same filter key).
-    from app.export_render import validate
+    from app.exports.render import validate
 
     with service.sessions() as session:
         assert validate(session, "mihomo", {"udp": True})["udp"] is True

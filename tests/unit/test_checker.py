@@ -4,8 +4,8 @@ from contextlib import nullcontext
 import pytest
 
 from app.checker.health import HealthChecker
-from app.conversion import to_mihomo, to_singbox, to_uri
 from app.domain import AssetError
+from app.exports.conversion import to_mihomo, to_singbox, to_uri
 from app.parsers import parse_document, parse_vless
 
 

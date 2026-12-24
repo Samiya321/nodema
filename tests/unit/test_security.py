@@ -9,7 +9,7 @@ import pytest
 from app.config import Settings
 from app.domain import AssetError
 from app.ingestion.fetcher import Fetcher, SafeBackend, public_ip, read_body, validate_url
-from app.naming import render_name
+from app.nodes.naming import render_name
 from app.parsers import parse_vless
 from app.security.crypto import Cipher, fingerprint
 

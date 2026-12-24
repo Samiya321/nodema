@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.domain import AssetError  # noqa: E402
-from app.job_network import start  # noqa: E402
+from app.ops.job_network import start  # noqa: E402
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--output", default="private/job-network.json")

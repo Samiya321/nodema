@@ -5,12 +5,12 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 
-from app.actions_usage import collect_actions
 from app.checker.health import Observation
 from app.database.models import ActionRun, DatabaseSample, ScanShard, UsageEvent
 from app.domain import AssetError, SourceType
-from app.scans import ScanService
-from app.usage import Usage
+from app.ops.actions_usage import collect_actions
+from app.ops.usage import Usage
+from app.scans.service import ScanService
 from tests.support import ExportClient
 
 pytestmark = pytest.mark.integration

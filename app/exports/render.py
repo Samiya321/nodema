@@ -9,9 +9,9 @@ from uuid import UUID
 import sqlalchemy as sa
 import yaml
 
-from app.conversion import to_mihomo, to_singbox, to_uri
 from app.database.models import CatalogState, NamingRule
 from app.domain import AssetError
+from app.exports.conversion import to_mihomo, to_singbox, to_uri
 
 MAX_EXPORT_BYTES = 10_485_760
 FORMATS = {

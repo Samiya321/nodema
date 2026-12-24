@@ -5,7 +5,7 @@ from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.domain import AssetError
-from app.naming import DEFAULT_TEMPLATE
+from app.nodes.naming import DEFAULT_TEMPLATE
 
 
 class Settings(BaseSettings):

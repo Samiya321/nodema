@@ -293,7 +293,7 @@ def test_measurement_cursor_survives_ties_and_ambiguous_dns_has_no_target(
 def test_opt_in_preview_agrees_with_built_members_and_preserves_legacy_order(
     service, monitor_settings, fixture_bytes
 ):
-    from app.export_render import render_snapshot
+    from app.exports.render import render_snapshot
 
     _, catalog = seed(service, monitor_settings, fixture_bytes, days=5)
     with service.sessions.begin() as session:

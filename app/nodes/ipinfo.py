@@ -18,7 +18,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 
 from app.database.models import IpInfo
-from app.scans import now
+from app.scans.common import now
 
 FIELDS = "status,countryCode,regionName,city,isp,org,as,mobile,proxy,hosting,query"
 BATCH_SIZE = 100

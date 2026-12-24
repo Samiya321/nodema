@@ -5,7 +5,6 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 
-from app.catalog import Catalog
 from app.checker.health import Observation
 from app.database.models import (
     ExportArtifact,
@@ -17,7 +16,9 @@ from app.database.models import (
 )
 from app.database.models import TestResult as Result
 from app.domain import AssetError, SourceType
-from app.scans import ScanService, now
+from app.nodes.catalog import Catalog
+from app.scans.common import now
+from app.scans.service import ScanService
 from tests.support import ExportClient
 
 pytestmark = pytest.mark.integration
@@ -352,7 +353,7 @@ def test_pending_request_is_synced_even_when_not_due(
 def test_readiness_checks_schema_and_keys_and_redacts_environment_failure(
     service, monitor_settings, fixture_bytes
 ):
-    from app.readiness import readiness
+    from app.ops.readiness import readiness
 
     imported(service, fixture_bytes)
     assert readiness(service, monitor_settings)["ready"]

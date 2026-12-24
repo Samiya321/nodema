@@ -17,8 +17,8 @@ from app.database.models import (
     Node,
 )
 from app.domain import AssetError
-from app.export_render import MAX_EXPORT_BYTES, Renderer, render_snapshot
-from app.scans import now
+from app.exports.render import MAX_EXPORT_BYTES, Renderer, render_snapshot
+from app.scans.common import now
 from tests.integration.test_monitoring import complete
 from tests.support import ExportClient
 
@@ -99,7 +99,7 @@ def test_selected_node_changes_block_old_file_immediately(
 def test_snapshot_mutation_is_fenced_and_other_profiles_make_progress(
     service, monitor_settings, fixture_bytes, monkeypatch
 ):
-    import app.exports as module
+    import app.exports.service as module
 
     exports, node_id = setup(service, monitor_settings, fixture_bytes)
     first = exports.create("uri")
@@ -151,7 +151,7 @@ def test_expired_lease_cannot_publish_over_edited_profile(service, monitor_setti
 def test_failure_does_not_spin_and_retry_recovers(
     service, monitor_settings, fixture_bytes, monkeypatch
 ):
-    import app.exports as module
+    import app.exports.service as module
 
     exports, _ = setup(service, monitor_settings, fixture_bytes)
     profile = exports.create("uri", build=True)
@@ -350,7 +350,7 @@ def test_concurrent_builders_and_profile_quota_are_serialized(
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier, Event
 
-    import app.exports as module
+    import app.exports.service as module
 
     exports = ExportClient(service, monitor_settings)
     exports.budgets({"max_profiles": 1})

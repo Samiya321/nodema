@@ -5,9 +5,10 @@ import json
 import pytest
 import sqlalchemy as sa
 
-from app import ipinfo, share_links
-from app.catalog import Catalog
-from app.ipinfo import BatchReply, clean, parse_as, parse_entry
+from app.exports import share_links
+from app.nodes import ipinfo
+from app.nodes.catalog import Catalog
+from app.nodes.ipinfo import BatchReply, clean, parse_as, parse_entry
 from tests.integration.test_naming_scope import Checker, names, nodes, scan
 
 pytestmark = pytest.mark.integration

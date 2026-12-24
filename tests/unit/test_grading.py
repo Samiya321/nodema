@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.domain import AssetError
-from app.grading import (
+from app.nodes.grading import (
     DEFAULT_GRADING,
     Access,
     NodeFacts,
@@ -592,7 +592,7 @@ def test_compute_caches_prefix_figures_without_changing_results():
     from datetime import UTC, datetime
     from types import SimpleNamespace
 
-    from app.grading import CARRIERS
+    from app.nodes.grading import CARRIERS
     from app.probes import refresh
 
     rng = random.Random(7)

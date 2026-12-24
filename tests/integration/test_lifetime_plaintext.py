@@ -6,9 +6,9 @@ import pytest
 import sqlalchemy as sa
 
 from alembic import command
-from app.catalog import Catalog
 from app.database.models import Node, NodeDailyStats
 from app.domain import AssetError, SourceType
+from app.nodes.catalog import Catalog
 from tests.support import ExportClient
 
 pytestmark = pytest.mark.integration
@@ -144,7 +144,7 @@ def test_legacy_plaintext_migration_is_atomic_and_keeps_ids(
 
 def test_finalizing_same_scan_twice_does_not_recount_days(service, monitor_settings, fixture_bytes):
     from app.checker.health import Observation
-    from app.scans import ScanService
+    from app.scans.service import ScanService
 
     _, node_id = add_node(service, fixture_bytes)
 

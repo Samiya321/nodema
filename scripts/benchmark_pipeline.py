@@ -34,11 +34,11 @@ from app.config import Settings  # noqa: E402
 from app.database.models import NodeCurrentStatus, NodeDailyStats, TestResult  # noqa: E402
 from app.database.session import make_engine, session_factory  # noqa: E402
 from app.domain import AssetError, SourceType  # noqa: E402
-from app.exports import ExportService  # noqa: E402
+from app.exports.service import ExportService  # noqa: E402
 from app.ingestion.fetcher import read_body  # noqa: E402
 from app.ingestion.service import AssetService  # noqa: E402
-from app.scans import ScanService  # noqa: E402
-from app.usage import Usage  # noqa: E402
+from app.ops.usage import Usage  # noqa: E402
+from app.scans.service import ScanService  # noqa: E402
 from scripts.smoke_protocols import Geo, certificate, private_file  # noqa: E402
 
 

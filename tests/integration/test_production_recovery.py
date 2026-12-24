@@ -6,7 +6,7 @@ from app.database.models import NodeDailyStats, Source
 from app.database.recovery import sqlstate
 from app.domain import SourceType
 from app.probes import refresh
-from app.scans import ScanService
+from app.scans.service import ScanService
 from tests.integration.test_catalog import seed
 from tests.integration.test_monitoring import Checker, imported
 

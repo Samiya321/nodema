@@ -61,7 +61,7 @@ def test_usage_collection_accepts_default_branch_without_overriding_github_reser
     import base64
     from types import SimpleNamespace
 
-    from app import actions_usage
+    from app.ops import actions_usage
 
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://unused")
     monkeypatch.setenv("FINGERPRINT_KEY_B64", base64.b64encode(b"H" * 32).decode())
@@ -131,7 +131,7 @@ def test_sync_all_survives_an_unexpected_error_in_one_source(monkeypatch):
 
     assets = Assets()
     monkeypatch.setattr(cli, "service", lambda: assets)
-    monkeypatch.setattr("app.share_links.fill_missing", lambda sessions: {})
+    monkeypatch.setattr("app.exports.share_links.fill_missing", lambda sessions: {})
     result = CliRunner().invoke(app, ["source", "sync-all"])
     assert assets.synced == ["a", "b", "c"]  # the run continued past the broken source
     assert result.exit_code == 2  # FAILED results still exit 2 (workflow accepts it)
@@ -180,7 +180,7 @@ def test_sync_all_retries_timed_out_sources_once(monkeypatch):
 
     assets = Assets()
     monkeypatch.setattr(cli, "service", lambda: assets)
-    monkeypatch.setattr("app.share_links.fill_missing", lambda sessions: {})
+    monkeypatch.setattr("app.exports.share_links.fill_missing", lambda sessions: {})
     result = CliRunner().invoke(app, ["source", "sync-all"])
     # Only timeouts get a second attempt, and only one.
     assert assets.synced == ["slow", "dead", "stuck", "ok", "slow", "stuck"]

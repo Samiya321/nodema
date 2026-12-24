@@ -20,15 +20,16 @@ from pydantic import ValidationError
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 
-from app.catalog import Catalog
 from app.config import Settings
 from app.database.recovery import sqlstate
 from app.database.session import make_engine, session_factory
 from app.domain import AssetError, InputFormat, SourceType
-from app.exports import ExportService
+from app.exports.service import ExportService
 from app.ingestion.fetcher import Fetcher
 from app.ingestion.service import AssetService, source_dormant, source_due
-from app.scans import ScanService, now
+from app.nodes.catalog import Catalog
+from app.scans.common import now
+from app.scans.service import ScanService
 from app.security.crypto import Cipher
 from app.security.logging import configure_logging
 
@@ -292,7 +293,7 @@ def _retry_timeouts(assets, results, timings, deadline):
 @source_app.command("encoding-summary")
 @safe_command
 def source_encoding_summary():
-    from app.diagnose import encoding_summary
+    from app.ops.diagnose import encoding_summary
 
     output(encoding_summary(service().sessions))
 
@@ -362,7 +363,7 @@ def source_sync_all(
         if deferred:
             break
     _retry_timeouts(assets, results, timings, deadline)
-    from app import share_links
+    from app.exports import share_links
 
     if not deferred and (deadline is None or perf_counter() < deadline):
         try:
@@ -407,7 +408,7 @@ def node_list(
 @safe_command
 def node_unsupported_reasons(limit: int = 30):
     """Counts of why UNSUPPORTED nodes cannot be converted (field names, no values)."""
-    from app.diagnose import unsupported_reasons
+    from app.ops.diagnose import unsupported_reasons
 
     output(unsupported_reasons(service().sessions, limit=limit))
 
@@ -416,7 +417,7 @@ def node_unsupported_reasons(limit: int = 30):
 @safe_command
 def node_mapping_outcomes(hours: int = 30):
     """UP/DOWN of recently checked nodes per new conversion mapping (labels and counts)."""
-    from app.diagnose import mapping_outcomes, unsupported_protocol_names
+    from app.ops.diagnose import mapping_outcomes, unsupported_protocol_names
 
     current = service()
     output(
@@ -593,7 +594,7 @@ def scan_finalize_batch(run_ids_json: str = typer.Option(...)):
 @safe_command
 def ipinfo_refresh():
     """Look up new landing IPs (org/ISP/region) and renumber names. Never fails a run."""
-    from app import ipinfo
+    from app.nodes import ipinfo
 
     output(ipinfo.refresh(service().sessions, Settings()))
 
@@ -623,7 +624,7 @@ def grade_refresh(if_due: bool = False):
 @safe_command
 def node_share_links():
     """Create share links (for dashboard QR codes) for nodes that have none yet."""
-    from app import share_links
+    from app.exports import share_links
 
     output(share_links.fill_missing(service().sessions))
 
@@ -672,8 +673,8 @@ def scan_local():
 @safe_command
 def cleanup():
     assets, settings = service(), Settings()
+    from app.ops.usage import Usage
     from app.probes.runner import cleanup as probe_cleanup
-    from app.usage import Usage
 
     output(
         {
@@ -688,7 +689,7 @@ def cleanup():
 @usage_app.command("show")
 @safe_command
 def usage_show(days: int = 30):
-    from app.usage import Usage
+    from app.ops.usage import Usage
 
     output(Usage(service().sessions).summary(days))
 
@@ -696,7 +697,7 @@ def usage_show(days: int = 30):
 @usage_app.command("sample")
 @safe_command
 def usage_sample():
-    from app.usage import Usage
+    from app.ops.usage import Usage
 
     output(Usage(service().sessions).database_sample())
 
@@ -708,7 +709,7 @@ def usage_actions(
     attempt: int = typer.Option(..., min=1),
     trusted_branch: str | None = None,
 ):
-    from app.actions_usage import collect_actions
+    from app.ops.actions_usage import collect_actions
 
     settings = Settings()
     output(
@@ -726,8 +727,8 @@ def usage_actions(
 @usage_app.command("record-job")
 @safe_command
 def usage_record_job(sample_file: str = typer.Option(...), outcome: str = "success"):
-    from app.job_network import finish
-    from app.usage import Usage
+    from app.ops.job_network import finish
+    from app.ops.usage import Usage
 
     states = {"success": "COMPLETED", "failure": "FAILED", "cancelled": "FAILED"}
     if outcome not in states:
@@ -753,7 +754,7 @@ def usage_record_job(sample_file: str = typer.Option(...), outcome: str = "succe
 @app.command("doctor")
 @safe_command
 def doctor(network: bool = False):
-    from app.readiness import readiness
+    from app.ops.readiness import readiness
 
     result = readiness(service(), Settings(), network=network)
     output(result)
@@ -837,7 +838,7 @@ def export_revoke(export_id: str):
 @app.command("backup")
 @safe_command
 def backup(output_file: str = typer.Option(...), docker_client: bool = False):
-    from app.backup import backup_database
+    from app.ops.backup import backup_database
 
     settings = Settings()
     aes, _ = settings.keys()
@@ -856,7 +857,7 @@ def backup(output_file: str = typer.Option(...), docker_client: bool = False):
 def restore(
     input_file: str = typer.Option(...), confirm_restore: bool = False, docker_client: bool = False
 ):
-    from app.backup import restore_database
+    from app.ops.backup import restore_database
 
     settings = Settings()
     aes, _ = settings.keys()
@@ -874,7 +875,7 @@ def restore(
 @app.command("geoip-update")
 @safe_command
 def geoip_update(directory: str = "private/geoip"):
-    from app.geoip_update import download_databases
+    from app.ops.geoip_update import download_databases
 
     output(download_databases(Settings(), directory))
 
@@ -886,7 +887,7 @@ def geoip_pack(
     directory: str = "private/geoip",
     reuse_days: int = typer.Option(0, help="Reuse cached databases built within N days."),
 ):
-    from app.geoip_update import (
+    from app.ops.geoip_update import (
         cached_databases,
         download_databases,
         download_provider,
@@ -926,7 +927,7 @@ def geoip_pack(
 @app.command("geoip-install")
 @safe_command
 def geoip_install(input_file: str = typer.Option(...), directory: str = "private/geoip"):
-    from app.geoip_update import install_databases
+    from app.ops.geoip_update import install_databases
 
     settings = Settings()
     aes, _ = settings.keys()

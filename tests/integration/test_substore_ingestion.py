@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from app.checker.health import Observation
 from app.database.models import Provider, Source
 from app.domain import AssetError, SourceType
-from app.scans import ScanService
+from app.scans.service import ScanService
 from tests.support import CatalogReader
 
 pytestmark = pytest.mark.integration

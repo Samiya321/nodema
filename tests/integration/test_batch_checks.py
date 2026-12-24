@@ -6,7 +6,7 @@ import pytest
 import sqlalchemy as sa
 
 from app.checker.health import Observation
-from app.scans import ScanService
+from app.scans.service import ScanService
 from tests.integration.test_naming_scope import nodes
 
 pytestmark = pytest.mark.integration

@@ -2,7 +2,7 @@
 
 from app.database.models import GradingPolicy
 from app.domain import AssetError
-from app.grading import validate_grading
+from app.nodes.grading import validate_grading
 
 
 def load_policy(session) -> dict:

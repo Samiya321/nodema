@@ -14,8 +14,8 @@ from app.checker.geoip import GeoIP
 from app.checker.precheck import EndpointCache
 from app.checker.runtime import Mihomo
 from app.checker.udp import probe as udp_probe
-from app.conversion import to_mihomo
 from app.domain import AssetError
+from app.exports.conversion import to_mihomo
 from app.ingestion.fetcher import DeadlineStream, SafeBackend, read_body, validate_url
 
 

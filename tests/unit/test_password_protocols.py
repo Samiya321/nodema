@@ -6,8 +6,8 @@ from urllib.parse import quote
 import pytest
 import yaml
 
-from app.conversion import to_mihomo, to_singbox, to_uri
 from app.domain import PROTOCOLS, AssetError
+from app.exports.conversion import to_mihomo, to_singbox, to_uri
 from app.parsers import parse_document, parse_password_uri, parse_shadowsocks
 from app.security.crypto import fingerprint
 

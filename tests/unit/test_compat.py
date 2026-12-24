@@ -4,10 +4,10 @@ import copy
 
 import pytest
 
-from app.compat import compatible
-from app.conversion import to_mihomo, to_singbox, to_uri
 from app.domain import AssetError
-from app.export_render import Renderer
+from app.exports.compat import compatible
+from app.exports.conversion import to_mihomo, to_singbox, to_uri
+from app.exports.render import Renderer
 
 VMESS = {
     "protocol": "vmess",

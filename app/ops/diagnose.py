@@ -10,8 +10,8 @@ from collections import Counter
 
 import sqlalchemy as sa
 
-from app.conversion import to_mihomo
 from app.domain import AssetError, Unsupported
+from app.exports.conversion import to_mihomo
 from app.ingestion.fetcher import read_body
 from app.parsers.core import MAX_BYTES, _decode64, parse_document
 
@@ -155,7 +155,7 @@ def _reason(config_data) -> str:
 
 def _features(identity: dict) -> list[str]:
     """Which new conversion mappings a node relies on (labels only)."""
-    from app.compat import compatible
+    from app.exports.compat import compatible
 
     d = compatible(identity)
     tls, options = d.get("tls", {}), d.get("transport_options", {})

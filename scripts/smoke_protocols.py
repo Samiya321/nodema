@@ -234,7 +234,7 @@ def main(binary):
                     "obfs": {"type": "salamander", "password": "synthetic-obfs"}
                 }
             # Exercise the public parser through a real Mihomo configuration export.
-            from app.conversion import to_mihomo
+            from app.exports.conversion import to_mihomo
 
             parsed = parse_document(
                 yaml.safe_dump({"proxies": [to_mihomo(d, "synthetic")]}).encode()
@@ -243,7 +243,7 @@ def main(binary):
             identities.append(parsed.nodes[0].identity)
             listeners.append(listener)
         # Verify the allowlisted SS methods with the pinned binary as well.
-        from app.password_conversion import SS_CIPHERS
+        from app.exports.passwords import SS_CIPHERS
 
         for cipher in sorted(SS_CIPHERS - {"aes-128-gcm"}):
             key_size = 16 if cipher == "2022-blake3-aes-128-gcm" else 32

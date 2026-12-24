@@ -4,7 +4,7 @@ import stat
 import pytest
 
 from app.domain import AssetError
-from app.job_network import finish, interfaces, start
+from app.ops.job_network import finish, interfaces, start
 
 
 def test_default_route_counters_exclude_loopback_and_other_interfaces(tmp_path):

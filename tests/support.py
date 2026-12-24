@@ -11,7 +11,6 @@ from uuid import UUID, uuid4
 import sqlalchemy as sa
 from sqlalchemy.orm import defer
 
-from app.catalog import Catalog
 from app.database.models import (
     ExportArtifact,
     ExportVersion,
@@ -22,12 +21,13 @@ from app.database.models import (
     Source,
 )
 from app.domain import AssetError
-from app.export_render import FORMATS, render_snapshot, validate
-from app.exports import ExportService
-from app.grading import validate_grading
+from app.exports.render import FORMATS, render_snapshot, validate
+from app.exports.service import ExportService
 from app.ingestion.service import AssetService, utcnow
-from app.naming import render_name
-from app.scans import now
+from app.nodes.catalog import Catalog
+from app.nodes.grading import validate_grading
+from app.nodes.naming import render_name
+from app.scans.common import now
 
 
 def set_grading(sessions, policy):
@@ -49,7 +49,7 @@ class Assets(AssetService):
 
     def list_nodes(self, *, node_id: UUID | None = None):
         with self.sessions() as session:
-            from app.scans import scope_clause
+            from app.scans.common import scope_clause
 
             # Same rule as scans and the catalog: retained nodes stay eligible; airport
             # nodes follow their subscription's state (paused/expired/out of traffic).
@@ -313,7 +313,7 @@ class ExportClient(ExportService):
                 raise AssetError("EXPORT_PENDING")
             payload = bytes(row.payload_data)
 
-        from app.usage import Usage
+        from app.ops.usage import Usage
 
         Usage(self.sessions).best_effort(
             uuid4(),
@@ -324,3 +324,9 @@ class ExportClient(ExportService):
             subscription_bytes=len(payload),
         )
         return payload, *FORMATS[row.format]
+
+
+def set_scan_clock(monkeypatch, clock):
+    """Every scan step reads the same fake time."""
+    for step in ("planning", "batching", "execution", "publication", "archive"):
+        monkeypatch.setattr(f"app.scans.{step}.now", clock)

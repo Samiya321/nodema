@@ -9,8 +9,8 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.database.models import NamingRevision, NamingRule, NodeCurrentStatus, TestResult
 from app.domain import AssetError
-from app.naming import render_name
-from app.scans import now
+from app.nodes.naming import render_name
+from app.scans.common import now
 
 FILTER_KEYS = {
     "id",

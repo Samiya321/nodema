@@ -6,7 +6,7 @@ import httpcore
 import pytest
 
 from app.domain import AssetError
-from app.geoip_update import download_mmdb, install_databases, pack_databases
+from app.ops.geoip_update import download_mmdb, install_databases, pack_databases
 
 
 def test_geoip_header_auth_redirect_and_safe_extract(tmp_path):
@@ -90,7 +90,7 @@ def github_fixture(*, change=None, redirect=False):
     import json
     import time
 
-    from app.geoip_update import EDITIONS
+    from app.ops.geoip_update import EDITIONS
 
     assets = []
     content = {}
@@ -145,7 +145,7 @@ def github_fixture(*, change=None, redirect=False):
 
 
 def test_github_both_assets_verified_and_token_not_forwarded(tmp_path):
-    from app.geoip_update import download_github_databases
+    from app.ops.geoip_update import download_github_databases
 
     pool, verify, calls = github_fixture(redirect=True)
     result = download_github_databases(
@@ -171,7 +171,7 @@ def test_github_both_assets_verified_and_token_not_forwarded(tmp_path):
     ],
 )
 def test_github_rejects_bad_second_asset_without_replacing_first(tmp_path, failure, expected):
-    from app.geoip_update import download_github_databases
+    from app.ops.geoip_update import download_github_databases
 
     def change(release):
         asset = release["assets"][1]
@@ -212,7 +212,7 @@ def test_geoip_provider_and_optional_failure_keeps_scan_running(
     from typer.testing import CliRunner
 
     import app.cli as cli
-    import app.geoip_update as geo
+    import app.ops.geoip_update as geo
 
     assert geo.download_provider(monitor_settings) == "github"
     official = monitor_settings.model_copy(update={"maxmind_account_id": SecretStr("synthetic")})
@@ -237,7 +237,7 @@ def test_geoip_provider_and_optional_failure_keeps_scan_running(
 def test_cached_databases_are_reused_only_when_complete_and_recent(tmp_path):
     import time
 
-    from app.geoip_update import cached_databases
+    from app.ops.geoip_update import cached_databases
 
     now = time.time()
     epochs = {"GeoLite2-City": now - 2 * 86400, "GeoLite2-ASN": now - 3 * 86400}

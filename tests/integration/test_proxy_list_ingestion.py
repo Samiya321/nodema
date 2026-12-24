@@ -3,9 +3,9 @@ import json
 import pytest
 import sqlalchemy as sa
 
-from app.conversion import to_mihomo
 from app.database.models import Node, NodeSource
 from app.domain import SourceType
+from app.exports.conversion import to_mihomo
 from app.parsers import parse_document
 
 pytestmark = pytest.mark.integration

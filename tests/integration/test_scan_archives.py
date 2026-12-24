@@ -18,8 +18,10 @@ from app.database.models import (
 )
 from app.database.models import TestResult as Result
 from app.domain import AssetError
-from app.scans import ScanService, now
+from app.scans.common import now
+from app.scans.service import ScanService
 from tests.integration.test_monitoring import complete, imported
+from tests.support import set_scan_clock
 
 pytestmark = pytest.mark.integration
 
@@ -29,7 +31,7 @@ def test_archive_removes_detail_preserves_summary_and_lifetime(
 ):
     old = now() - timedelta(days=400)
     with monkeypatch.context() as patch:
-        patch.setattr("app.scans.now", lambda: old)
+        set_scan_clock(patch, lambda: old)
         scans, run, _ = complete(service, monitor_settings, fixture_bytes)
     with service.sessions() as session:
         node = session.scalar(sa.select(Node))
@@ -78,7 +80,7 @@ def test_active_and_locked_runs_survive_archive_then_expired_lease_is_archived(
     scans = ScanService(service, monitor_settings)
     old = now() - timedelta(days=100)
     with monkeypatch.context() as patch:
-        patch.setattr("app.scans.now", lambda: old)
+        set_scan_clock(patch, lambda: old)
         run = scans.create()
     owner = uuid4()
     scans.claim(run["id"], 0, owner)
@@ -107,7 +109,7 @@ def test_cleanup_preserves_old_completed_items_in_an_active_partial_run(
     )
     old = now() - timedelta(days=100)
     with monkeypatch.context() as patch:
-        patch.setattr("app.scans.now", lambda: old)
+        set_scan_clock(patch, lambda: old)
         run = scans.create()
         with pytest.raises(AssetError, match="ECHO_ENVIRONMENT_ERROR"):
             scans.run_shard(run["id"], 0)

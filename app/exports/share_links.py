@@ -14,9 +14,9 @@ import json
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 
-from app.conversion import to_uri
 from app.database.models import NodeShareLink
 from app.domain import AssetError
+from app.exports.conversion import to_uri
 
 BATCH = 2000
 BANDWIDTH = ("up_mbps", "down_mbps", "hop_seconds")

@@ -3,10 +3,10 @@
 import pytest
 import sqlalchemy as sa
 
-from app.catalog import Catalog
 from app.checker.health import Observation
 from app.domain import AssetError, SourceType
-from app.scans import ScanService
+from app.nodes.catalog import Catalog
+from app.scans.service import ScanService
 
 pytestmark = pytest.mark.integration
 
@@ -154,7 +154,7 @@ def test_requests_survive_and_each_scope_gets_one_run(service, monitor_settings)
 
 
 def test_export_names_are_unique_even_without_sequence():
-    from app.export_render import Renderer
+    from app.exports.render import Renderer
 
     renderer = Renderer("json")
     for short_id in ("N1", "N2"):
@@ -324,7 +324,7 @@ def test_retention_shrinks_to_fit_the_storage_budget(service, monitor_settings):
     tight = monitor_settings.model_copy(
         update={"detail_storage_budget_mb": 10, "stats_storage_budget_mb": 10}
     )
-    from app import scans as module
+    from app.scans import archive as module
 
     original = (module.DETAIL_BYTES, module.STATS_BYTES)
     module.DETAIL_BYTES, module.STATS_BYTES = (

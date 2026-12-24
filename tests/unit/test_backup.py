@@ -2,9 +2,9 @@ import subprocess
 
 import pytest
 
-from app import backup
-from app.backup import backup_database, restore_database
 from app.domain import AssetError
+from app.ops import backup
+from app.ops.backup import backup_database, restore_database
 
 URL = "postgresql+psycopg://user:synthetic-password@db.example/assets"
 

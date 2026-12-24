@@ -6,13 +6,14 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 
-from app.catalog import Catalog
 from app.checker.health import Observation
 from app.database.models import Node, NodeCurrentStatus, NodeDailyStats, RunnerNodeSummary, ScanItem
 from app.database.models import TestResult as Result
 from app.domain import SourceType
-from app.scans import ScanService
-from app.usage import Usage
+from app.nodes.catalog import Catalog
+from app.ops.usage import Usage
+from app.scans.service import ScanService
+from tests.support import set_scan_clock
 
 pytestmark = pytest.mark.integration
 PROBE = "located:synthetic:JP:64512:4:echo:https-v1"
@@ -255,11 +256,9 @@ def test_runner_statistics_use_final_full_outcomes_same_probe_and_window(service
 
 
 def test_slow_preflights_keep_the_shard_lease_alive(service, monitor_settings, monkeypatch):
-    import app.scans as module
-
     source(service, 4)
     clock = [datetime.now(UTC)]
-    monkeypatch.setattr(module, "now", lambda: clock[0])
+    set_scan_clock(monkeypatch, lambda: clock[0])
 
     class SlowPreflight:
         def preflight(self):

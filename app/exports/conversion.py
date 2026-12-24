@@ -5,8 +5,8 @@ import copy
 import json
 from urllib.parse import quote, urlencode
 
-from app.compat import compatible, without_client_preferences
 from app.domain import PASSWORD_PROTOCOLS, Unsupported, field_label
+from app.exports.compat import compatible, without_client_preferences
 
 TLS_KEYS = {"sni", "alpn", "client_fingerprint", "insecure", "reality"}
 REALITY_KEYS = {"public_key", "short_id", "spider_x"}  # spider_x: client-side only
@@ -24,7 +24,7 @@ def unsupported(reason: str = "unknown"):
 def to_mihomo(identity: dict, name: str) -> dict:
     identity = compatible(identity)
     if identity["protocol"] in PASSWORD_PROTOCOLS:
-        from app.password_conversion import to_mihomo as convert
+        from app.exports.passwords import to_mihomo as convert
 
         return convert(identity, name)
     d = identity
@@ -165,7 +165,7 @@ def to_mihomo(identity: dict, name: str) -> dict:
 def to_singbox(identity: dict, name: str) -> dict:
     identity = without_client_preferences(compatible(identity))
     if identity["protocol"] in PASSWORD_PROTOCOLS:
-        from app.password_conversion import to_singbox as convert
+        from app.exports.passwords import to_singbox as convert
 
         return convert(identity, name)
     to_mihomo(identity, name)  # reject values whose semantics we cannot preserve
@@ -224,7 +224,7 @@ def to_singbox(identity: dict, name: str) -> dict:
 def to_uri(identity: dict, name: str) -> str:
     identity = without_client_preferences(compatible(identity))
     if identity["protocol"] in PASSWORD_PROTOCOLS:
-        from app.password_conversion import to_uri as convert
+        from app.exports.passwords import to_uri as convert
 
         return convert(identity, name)
     to_mihomo(identity, name)  # reject values whose semantics we cannot preserve
