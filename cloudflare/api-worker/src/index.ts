@@ -872,7 +872,7 @@ export async function handle(
 }
 // GitHub's own schedule may be late. The hourly trigger also dispatches the
 // independent workflows, without making daily checks wait for them.
-export const DAILY_CRON = "17 20 * * *"; // 04:17 Asia/Shanghai
+const DAILY_CRON = "17 20 * * *"; // 04:17 Asia/Shanghai
 
 async function tick(env: Env, workflow: string, inputs: Record<string, string>, fetcher: typeof fetch) {
   const started = Date.now();
