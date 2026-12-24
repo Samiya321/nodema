@@ -210,9 +210,9 @@ def test_workflow_cli_arguments_execute_prepare_worker_finalize(
 
     imported(service, fixture_bytes)
     scans = ScanService(service, monitor_settings, checker_factory=Checker)
-    monkeypatch.setattr(cli, "service", lambda: service)
-    monkeypatch.setattr(cli, "Settings", lambda: monitor_settings)
-    monkeypatch.setattr(cli, "ScanService", lambda *_: scans)
+    monkeypatch.setattr("app.cli.common.service", lambda: service)
+    monkeypatch.setattr("app.cli.scans.Settings", lambda: monitor_settings)
+    monkeypatch.setattr("app.cli.scans.ScanService", lambda *_: scans)
     github_output = tmp_path / "github-output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(github_output))
     runner = CliRunner()
@@ -302,9 +302,9 @@ def test_workflow_plan_resumes_failed_run_and_checks_new_import(
     source = service.create_source(name="new source", source_type=SourceType.RAW_TEXT, payload=raw)
     service.sync_source(source["id"])
     checker.fail_preflight = False
-    monkeypatch.setattr(cli, "service", lambda: service)
-    monkeypatch.setattr(cli, "Settings", lambda: monitor_settings)
-    monkeypatch.setattr(cli, "ScanService", lambda *_: scans)
+    monkeypatch.setattr("app.cli.common.service", lambda: service)
+    monkeypatch.setattr("app.cli.scans.Settings", lambda: monitor_settings)
+    monkeypatch.setattr("app.cli.scans.ScanService", lambda *_: scans)
     path = tmp_path / "plan"
     monkeypatch.setenv("GITHUB_OUTPUT", str(path))
     runner = CliRunner()
@@ -340,8 +340,8 @@ def test_pending_request_is_synced_even_when_not_due(
     before = service.get_source(source_id)
     service.request_sync(source_id)
     assert service.get_source(source_id)["sync_requested_at"] is not None
-    monkeypatch.setattr(cli, "service", lambda: service)
-    monkeypatch.setattr(cli, "Settings", lambda: monitor_settings)
+    monkeypatch.setattr("app.cli.common.service", lambda: service)
+    monkeypatch.setattr("app.cli.sources.Settings", lambda: monitor_settings)
     result = CliRunner().invoke(cli.app, ["source", "sync-all", "--due-only"])
     assert result.exit_code == 0, result.output
     assert json.loads(result.output)[0]["status"] == "UNCHANGED"
@@ -422,9 +422,9 @@ def test_finalizer_failure_does_not_hide_other_complete_batches(
     second = scans.create()
     scans.run_shard(second["id"], 0)
     missing = uuid4()
-    monkeypatch.setattr(cli, "service", lambda: service)
-    monkeypatch.setattr(cli, "Settings", lambda: monitor_settings)
-    monkeypatch.setattr(cli, "ScanService", lambda *_: scans)
+    monkeypatch.setattr("app.cli.common.service", lambda: service)
+    monkeypatch.setattr("app.cli.scans.Settings", lambda: monitor_settings)
+    monkeypatch.setattr("app.cli.scans.ScanService", lambda *_: scans)
     result = CliRunner().invoke(
         cli.app,
         [

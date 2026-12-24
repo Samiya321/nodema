@@ -217,7 +217,7 @@ def test_geoip_provider_and_optional_failure_keeps_scan_running(
     assert geo.download_provider(monitor_settings) == "github"
     official = monitor_settings.model_copy(update={"maxmind_account_id": SecretStr("synthetic")})
     assert geo.download_provider(official) == "maxmind"
-    monkeypatch.setattr(cli, "Settings", lambda: monitor_settings)
+    monkeypatch.setattr("app.cli.ops.Settings", lambda: monitor_settings)
 
     def fail(*args):
         raise AssetError("GEOIP_DOWNLOAD_FAILED")

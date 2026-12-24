@@ -1,7 +1,9 @@
+from collections import Counter
+
 import sqlalchemy as sa
 from sqlalchemy.exc import InternalError
 
-from app import cli
+from app.cli import common, sources
 from app.database.models import NodeDailyStats, Source
 from app.database.recovery import sqlstate
 from app.domain import SourceType
@@ -96,8 +98,8 @@ def test_budget_stops_inside_a_batch(monkeypatch):
 
     assets = Assets()
     assets.fetcher = assets
-    monkeypatch.setattr(cli, "perf_counter", lambda: clock[0])
-    assert len(list(cli._source_batches(assets, list(range(10)), cli.Counter(), 2))) == 2
+    monkeypatch.setattr(sources, "perf_counter", lambda: clock[0])
+    assert len(list(sources._source_batches(assets, list(range(10)), Counter(), 2))) == 2
 
 
 def test_diagnose_rejects_raw_driver_text():
@@ -105,9 +107,9 @@ def test_diagnose_rejects_raw_driver_text():
     cause.sqlstate = "25P03"
     error = InternalError("private", {}, cause)
     assert sqlstate(error) == "25P03"
-    assert cli.diagnose(error) == "InternalError sqlstate=25P03"
+    assert common.diagnose(error) == "InternalError sqlstate=25P03"
     cause.sqlstate = "25P03 sensitive"
-    assert "sensitive" not in cli.diagnose(error)
+    assert "sensitive" not in common.diagnose(error)
 
 
 def test_idle_timeout_while_consuming_schedule(service, db_engine, fixture_bytes):

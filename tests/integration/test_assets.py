@@ -251,7 +251,6 @@ def test_key_mismatch_fails_before_import(service, fixture_bytes):
 
 
 def test_plain_database_and_redacted_cli(service, db_engine, monkeypatch, caplog):
-    import app.cli as cli
 
     sentinel = "synthetic-private-sentinel"
     auth = "00000000-0000-4000-8000-000000000099"
@@ -267,7 +266,7 @@ def test_plain_database_and_redacted_cli(service, db_engine, monkeypatch, caplog
         assert sentinel.encode() in conn.scalar(
             sa.text("SELECT aliases_data FROM node_sources LIMIT 1")
         )
-    monkeypatch.setattr(cli, "service", lambda: service)
+    monkeypatch.setattr("app.cli.common.service", lambda: service)
     runner = CliRunner()
     for args in (
         ["source", "show", str(source)],

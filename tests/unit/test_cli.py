@@ -70,7 +70,7 @@ def test_usage_collection_accepts_default_branch_without_overriding_github_reser
     monkeypatch.setenv(
         "GITHUB_WORKFLOW_REF", "synthetic/repo/.github/workflows/usage.yml@refs/heads/main"
     )
-    monkeypatch.setattr("app.cli.service", lambda: SimpleNamespace(sessions=None))
+    monkeypatch.setattr("app.cli.common.service", lambda: SimpleNamespace(sessions=None))
     captured = {}
 
     def collect(*args, **kwargs):
@@ -97,8 +97,6 @@ def test_usage_collection_accepts_default_branch_without_overriding_github_reser
 
 
 def test_sync_all_survives_an_unexpected_error_in_one_source(monkeypatch):
-    import app.cli as cli
-
     class Fetcher:
         metrics = {}
 
@@ -130,7 +128,7 @@ def test_sync_all_survives_an_unexpected_error_in_one_source(monkeypatch):
             return {"source_id": source_id, "status": "SUCCESS"}
 
     assets = Assets()
-    monkeypatch.setattr(cli, "service", lambda: assets)
+    monkeypatch.setattr("app.cli.common.service", lambda: assets)
     monkeypatch.setattr("app.exports.share_links.fill_missing", lambda sessions: {})
     result = CliRunner().invoke(app, ["source", "sync-all"])
     assert assets.synced == ["a", "b", "c"]  # the run continued past the broken source
@@ -140,8 +138,6 @@ def test_sync_all_survives_an_unexpected_error_in_one_source(monkeypatch):
 
 
 def test_sync_all_retries_timed_out_sources_once(monkeypatch):
-    import app.cli as cli
-
     class Fetcher:
         metrics = {}
 
@@ -179,7 +175,7 @@ def test_sync_all_retries_timed_out_sources_once(monkeypatch):
     from app.domain import AssetError
 
     assets = Assets()
-    monkeypatch.setattr(cli, "service", lambda: assets)
+    monkeypatch.setattr("app.cli.common.service", lambda: assets)
     monkeypatch.setattr("app.exports.share_links.fill_missing", lambda sessions: {})
     result = CliRunner().invoke(app, ["source", "sync-all"])
     # Only timeouts get a second attempt, and only one.
