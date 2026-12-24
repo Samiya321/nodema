@@ -110,6 +110,16 @@ def test_a_country_limit_keeps_the_best_nodes_of_each_country(
     assert limited() == [50, 10]
 
 
+def test_best_per_server_chooses_among_matching_nodes(service, monitor_settings, fixture_bytes):
+    _, catalog = seed(service, monitor_settings, fixture_bytes)
+    best = catalog.nodes(best_per_server=True)["items"]
+    assert len(best) == 1  # both nodes run on one server
+    with service.sessions.begin() as session:
+        session.execute(sa.text("UPDATE nodes SET available_days=1 WHERE id=:id"), best[0])
+    kept = catalog.nodes(best_per_server=True, min_available_days=3)["items"]
+    assert len(kept) == 1 and kept[0]["id"] != best[0]["id"]
+
+
 def test_available_nodes_keep_fresh_status_totals_and_page_bounds(
     service, monitor_settings, fixture_bytes
 ):

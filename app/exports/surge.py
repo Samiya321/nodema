@@ -46,8 +46,8 @@ SS_CIPHERS = {
 
 
 def surge_name(name: str) -> str:
-    """Surge ends a policy name at "=" and a list item at ","."""
-    return name.replace("=", "-").replace(",", " ").replace('"', "'").strip()
+    """Surge ends a name at "=", a list item at "," and ignores lines starting like a comment."""
+    return name.replace("=", "-").replace(",", " ").replace('"', "'").lstrip("#;/[ ").strip()
 
 
 def _value(value: Any) -> str:
@@ -55,7 +55,8 @@ def _value(value: Any) -> str:
     if '"' in text or any(ord(c) < 32 for c in text):
         raise Unsupported("surge_value")
     # Quotes keep separators and comment marks inside the value.
-    return f'"{text}"' if text != text.strip() or any(c in text for c in ",;#=") else text
+    quoted = text != text.strip() or any(c in text for c in (",", ";", "#", "=", "//"))
+    return f'"{text}"' if quoted else text
 
 
 def _websocket(options: dict[str, Any]) -> dict[str, Any]:

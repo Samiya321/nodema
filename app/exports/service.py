@@ -8,9 +8,15 @@ from uuid import UUID, uuid4
 import sqlalchemy as sa
 from sqlalchemy.orm import defer
 
-from app.database.models import CatalogState, ExportArtifact, ExportMember, ExportVersion
+from app.database.models import (
+    CatalogState,
+    ExportArtifact,
+    ExportMember,
+    ExportVersion,
+    ScanRun,
+)
 from app.domain import AssetError
-from app.exports.render import render_snapshot, validate
+from app.exports.render import CHECKS_LATE_AFTER, render_snapshot, validate
 from app.scans.common import now
 
 
@@ -208,6 +214,25 @@ class ExportService:
             if not count:
                 raise AssetError("EXPORT_BUILD_SUPERSEDED")
 
+    def _would_wipe(self, session, profile, count: int, at) -> bool:
+        """Keep the previous file when the new list is empty, or mostly gone because the
+        daily check stopped and results aged out. It still expires after SERVE_FOR."""
+        if profile.invalidated or not profile.node_count:
+            return False
+        if not count:
+            return True
+        if count * 2 >= profile.node_count or profile.valid_until <= at:
+            return False
+        return not session.scalar(
+            sa.select(
+                sa.exists().where(
+                    ScanRun.kind != "MANUAL",
+                    ScanRun.status == "COMPLETED",
+                    ScanRun.finished_at > at - CHECKS_LATE_AFTER,
+                )
+            )
+        )
+
     def _publish(self, job, rendered):
         at = now()
         with self.sessions.begin() as session:
@@ -234,9 +259,7 @@ class ExportService:
                 profile.status, profile.requested_at = "PENDING", at
                 profile.lease_owner = profile.lease_until = None
                 return "SUPERSEDED"
-            if not rendered["node_count"] and profile.node_count and not profile.invalidated:
-                # Usually the daily check failed and every result aged out: an empty list
-                # would wipe the client, so the previous file stays until it expires.
+            if self._would_wipe(session, profile, rendered["node_count"], at):
                 raise AssetError("EXPORT_WOULD_BE_EMPTY")
             totals = session.execute(
                 sa.select(

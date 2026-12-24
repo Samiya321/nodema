@@ -17,6 +17,8 @@ from app.exports.surge import surge_name, to_surge
 MAX_EXPORT_BYTES = 10_485_760
 # A file outlives a few failed daily checks; clients prefer an older list to none.
 SERVE_FOR = timedelta(days=7)
+# Daily checks finish well within this; without one, results age out and lists shrink.
+CHECKS_LATE_AFTER = timedelta(hours=30)
 FORMATS = {
     "mihomo": ("text/yaml", "yaml"),
     "singbox": ("application/json", "json"),

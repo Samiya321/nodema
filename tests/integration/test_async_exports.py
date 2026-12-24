@@ -347,6 +347,22 @@ def test_catalog_changes_rebuild_in_the_background_and_seen_timestamps_do_not(
     assert exports.build_pending()["ready"] == 1
 
 
+def test_a_list_does_not_shrink_away_while_daily_checks_are_missing(
+    service, monitor_settings, fixture_bytes
+):
+    exports, _ = setup(service, monitor_settings, fixture_bytes)
+    profile = exports.create("uri", build=True)
+    with service.sessions.begin() as session:  # as if the last file held five nodes
+        session.execute(sa.text("UPDATE export_artifacts SET node_count=5,requested_at=now()"))
+        session.execute(sa.text("UPDATE scan_runs SET finished_at=now()-interval '35 hours'"))
+    assert exports.build_pending()["failed"] == 1
+    assert exports.get(UUID(profile["id"]))["serving"]
+    with service.sessions.begin() as session:
+        session.execute(sa.text("UPDATE export_artifacts SET requested_at=now()"))
+        session.execute(sa.text("UPDATE scan_runs SET finished_at=now()"))
+    assert exports.build_pending()["ready"] == 1  # a finished check is believed
+
+
 def test_failed_daily_checks_never_empty_a_subscription(service, monitor_settings, fixture_bytes):
     exports, _ = setup(service, monitor_settings, fixture_bytes)
     profile = exports.create("uri", build=True)

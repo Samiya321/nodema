@@ -142,12 +142,13 @@ CREATE FUNCTION nodema_node_page(f jsonb,ordering text,off integer,lim integer,f
  projection text DEFAULT 'full') RETURNS jsonb LANGUAGE plpgsql STABLE AS $function$
 DECLARE
  vantage text := coalesce(f->>'vantage',(SELECT policy->>'default_vantage' FROM grading_policy WHERE id=1),'CN');
- wh text := 'true'; pick text := 'true'; ord text := ''; rank_sql text := '';
+ wh text := 'true'; pick text := 'true'; late text := 'true'; ord text := '';
  key text; val jsonb; raw text; item text; parts text[]; expression text;
  rows_sql text; base text; valid boolean; dto text; total bigint; items jsonb; facets jsonb;
  bucket text := $q$coalesce(v.quality_grade,CASE WHEN v.status IN ('UP','DEGRADED') THEN 'NONE' ELSE 'OFF' END)$q$;
  per_server boolean := f->'best_per_server' IS NOT DISTINCT FROM 'true'::jsonb;
  per_endpoint boolean := f->'one_per_endpoint' IS NOT DISTINCT FROM 'true'::jsonb;
+ best_grade boolean := per_server AND NOT per_endpoint AND NOT f ? 'fixed_exit_udp';
  per_country integer;
  compact_fields text[] := ARRAY['id','short_id','name','status','protocol','enabled','node_group','entry_country',
   'exit_country','exit_asn','exit_asn_org','asn_label','org_label','exit_ip','exit_org','exit_region','server_node_count',
@@ -224,8 +225,10 @@ BEGIN
    ELSE format('v.%I=%L',key,raw) END;
   -- The dashboard counts every grade, then shows only the picked ones; choosing one node
   -- per server or endpoint, or a few per country, has to happen among the picked grades instead.
+  -- A server counts under the grade of its best matching node, so that filter follows the choice.
   IF key='quality_buckets' AND projection='dashboard' AND NOT per_endpoint AND NOT f ? 'max_per_country'
     AND NOT (f ? 'fixed_exit_udp' AND per_server) THEN pick := format('bucket=ANY(%L::text[])',ARRAY(SELECT jsonb_array_elements_text(val)));
+  ELSIF key='quality_buckets' AND best_grade THEN late := expression;
   ELSE wh := wh || ' AND ' || expression; END IF;
  END LOOP;
 
@@ -255,23 +258,19 @@ BEGIN
  ord := ord || 'v.id';
  IF projection='validate' THEN RETURN jsonb_build_object('items','[]'::jsonb,'total',0); END IF;
 
- IF per_server AND NOT (f ? 'fixed_exit_udp') AND NOT per_endpoint THEN
-  wh := wh || ' AND v.server_rank=1';
-  rank_sql := ',row_number() OVER (PARTITION BY coalesce(c.server_key,c.id::text)'
-   || CASE WHEN f ? 'endpoint_verified' THEN ',coalesce(g.endpoint_verified,false)' ELSE '' END
-   || CASE WHEN f ? 'stable_exit' THEN ',nodema_stable_exit(c.id)' ELSE '' END
-   || ' ORDER BY nodema_grade_rank(nodema_effective_grade(c.status,g.grade)) NULLS LAST,'
-      'g.endpoint_verified DESC NULLS LAST,g.score DESC NULLS LAST,c.id) AS server_rank';
- END IF;
  rows_sql := $q$SELECT c.*,nodema_effective_grade(c.status,g.grade) AS quality_grade,g.score AS quality_score,
    g.peak_rtt_ms,g.idle_rtt_ms,g.loss AS peak_loss,g.jitter_ms,g.samples AS access_samples,g.probes AS access_probes,
    g.avail_7d,g.checked_7d,CASE WHEN g.checked_7d>0 THEN g.avail_7d::double precision/g.checked_7d END AS avail_7d_ratio,
    g.unreachable,g.route_asns,g.route_measured_at,g.server_best_grade,g.access_band,g.stability_band,g.access_evidence,
    g.limiting_vantage,g.endpoint_verified,g.evidence->'failed_vantages' AS failed_vantages,g.reasons AS grade_reasons,
    g.last_measured_at AS access_measured_at,g.computed_at AS grade_computed_at$q$;
- base := ' FROM (' || rows_sql || rank_sql || $q$ FROM nodema_catalog($1,$2) c
+ base := ' FROM (' || rows_sql || $q$ FROM nodema_catalog($1,$2) c
    LEFT JOIN node_grades g ON g.node_id=c.id AND g.vantage=$3) v WHERE $q$ || wh;
- IF per_server AND (f ? 'fixed_exit_udp' OR per_endpoint) THEN
+ IF best_grade THEN
+  base := ' FROM (SELECT DISTINCT ON (coalesce(v.server_key,v.id::text)) v.*' || base
+   || ' ORDER BY coalesce(v.server_key,v.id::text),nodema_grade_rank(v.quality_grade) NULLS LAST,'
+      'v.endpoint_verified DESC NULLS LAST,v.quality_score DESC NULLS LAST,v.id) v WHERE ' || late;
+ ELSIF per_server THEN
   base := ' FROM (SELECT DISTINCT ON (coalesce(v.server_key,v.id::text)) v.*' || base
    || ' ORDER BY coalesce(v.server_key,v.id::text),' || ord || ') v';
  END IF;

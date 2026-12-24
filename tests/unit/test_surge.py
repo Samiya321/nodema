@@ -68,6 +68,8 @@ def test_websocket_host_stands_in_for_a_missing_sni(nodes):
 def test_separators_in_names_and_secrets_cannot_add_parameters(nodes):
     line = to_surge(changed(nodes["trojan"], password="a,b=c;d"), 'x = direct, "y"')
     assert line.startswith("x - direct  'y' = trojan, ") and 'password="a,b=c;d"' in line
+    assert 'password="a //b"' in to_surge(changed(nodes["trojan"], password="a //b"), "x")
+    assert to_surge(nodes["trojan"], "#1 [JP]").startswith("1 [JP] = trojan")
     for secret in ('a"b', "a\nb = direct"):
         with pytest.raises(AssetError):
             to_surge(changed(nodes["trojan"], password=secret), "x")

@@ -35,7 +35,7 @@ export const ERRORS: Record<string, string> = {
   EXPORT_TOKEN_LEGACY: "旧链接无法显示，请更换密钥获取新链接。",
   EXPORT_NOT_AVAILABLE: "链接已过期或被撤销。",
   EXPORT_BUILD_FAILED: "生成失败，请重新生成。",
-  EXPORT_WOULD_BE_EMPTY: "现在没有节点符合条件，继续提供上一份（最多 7 天）。",
+  EXPORT_WOULD_BE_EMPTY: "符合条件的节点没有了或突然变少（可能是每日检测没跑成），先保留上一份，最多 7 天。",
   GRADING_POLICY_CONFLICT: "规则已被其他操作更新，请刷新后再编辑。",
   INVALID_GRADING_POLICY: "分级规则无效，请检查数值范围和时间。",
   INVALID_REQUEST: "提交的内容无效，请检查后重试。",
