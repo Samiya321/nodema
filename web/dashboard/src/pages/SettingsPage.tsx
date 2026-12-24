@@ -76,7 +76,7 @@ export function SettingsPage() {
           />
         </section>
       ) : (
-        <>
+        <div className="settings-body">
           {activeTab === "schedule" && settingsQ.data && (
             <ScheduleSection key={JSON.stringify(settingsQ.data)} settings={settingsQ.data} />
           )}
@@ -91,7 +91,7 @@ export function SettingsPage() {
               onSaved={policyQ.refetch}
             />
           )}
-        </>
+        </div>
       )}
     </div>
   );

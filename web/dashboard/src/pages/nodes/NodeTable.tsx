@@ -12,6 +12,7 @@ import {
 import { gradeEvidenceText, isAvailableStatus, isCarrierVantage, vantageName } from "../../lib/grades";
 import { nodeHref } from "../../lib/router";
 import type { NodeListItem, Vantage } from "../../types/api";
+import { nodeRowId } from "./useSteadyRow";
 
 const UDP_LABEL: Record<string, string> = {
   SUCCESS: "通",
@@ -139,6 +140,8 @@ export function NodeTable({
   hideOperator = false,
   selectAllLabel = "选择本页节点",
   wrapClassName = "table-wrap nodes-table-wrap",
+  pickedId = null,
+  onPick,
 }: {
   nodes: NodeListItem[];
   vantage: Vantage;
@@ -152,7 +155,11 @@ export function NodeTable({
   hideOperator?: boolean;
   selectAllLabel?: string;
   wrapClassName?: string;
+  /** With a node open beside the table, only the columns needed for comparing stay. */
+  pickedId?: string | null;
+  onPick?: (id: string) => void;
 }) {
+  const narrow = Boolean(pickedId);
   const rowIds = nodes.map((n) => n.id);
   const pickedCount = rowIds.filter((id) => selectedIds.has(id)).length;
   const allChecked = rowIds.length > 0 && pickedCount === rowIds.length;
@@ -207,12 +214,12 @@ export function NodeTable({
             {sortHeader("name")}
             {sortHeader("grade")}
             {sortHeader("rtt", "num")}
-            {sortHeader("udp")}
+            {!narrow && sortHeader("udp")}
             {sortHeader("avail")}
-            {sortHeader("route")}
-            {!hideOperator && sortHeader("operator", "col-operator")}
-            {sortHeader("http", "num")}
-            {sortHeader("checked", "num")}
+            {!narrow && sortHeader("route")}
+            {!hideOperator && !narrow && sortHeader("operator", "col-operator")}
+            {!narrow && sortHeader("http", "num")}
+            {!narrow && sortHeader("checked", "num")}
           </tr>
         </thead>
         <tbody>
@@ -247,7 +254,11 @@ export function NodeTable({
             return (
               <tr
                 key={n.id}
-                className={`${!n.enabled ? "is-dim " : ""}${picked ? "is-picked" : ""}`.trim() || undefined}
+                id={nodeRowId(n.id)}
+                className={
+                  `${!n.enabled ? "is-dim " : ""}${picked ? "is-picked " : ""}${pickedId === n.id ? "is-open" : ""}`.trim() ||
+                  undefined
+                }
               >
                 <td className="col-pick">
                   <input
@@ -262,7 +273,16 @@ export function NodeTable({
                     <a
                       href={nodeHref(n.id, vantage)}
                       className="node-link"
-                      onClick={() => onNavigateDetail(n)}
+                      aria-current={pickedId === n.id || undefined}
+                      onClick={(e) => {
+                        const newTab = e.metaKey || e.ctrlKey || e.shiftKey || e.altKey;
+                        if (onPick && !newTab) {
+                          e.preventDefault();
+                          onPick(n.id);
+                        } else {
+                          onNavigateDetail(n);
+                        }
+                      }}
                     >
                       <span className="node-title" title={n.name}>
                         {n.name}
@@ -298,9 +318,11 @@ export function NodeTable({
                 >
                   <LatencyCell node={n} />
                 </td>
-                <td data-label="UDP">
-                  <UdpCell node={n} />
-                </td>
+                {!narrow && (
+                  <td data-label="UDP">
+                    <UdpCell node={n} />
+                  </td>
+                )}
                 <td data-label="7 天可用">
                   {n.checked_7d ? (
                     <span
@@ -313,39 +335,43 @@ export function NodeTable({
                     <span className="faint">—</span>
                   )}
                 </td>
-                <td
-                  data-label="入口 / 落地"
-                  title="IP 数据库归属，不代表已验证的物理中转路线"
-                >
-                  <RouteChip entry={n.entry_country} exit={n.exit_country} withFlags />
-                </td>
-                {!hideOperator && (
-                  <td className="col-operator" data-label="落地运营商">
-                    {!n.exit_asn ? (
-                      <span className="faint">—</span>
-                    ) : !opName || opName === asn ? (
-                      <span className="op-name mono">{asn}</span>
-                    ) : (
-                      <div className="op-cell">
-                        <span className="op-name" title={opName}>
-                          {opName}
-                        </span>
-                        <span className="op-asn mono">{asn}</span>
-                      </div>
+                {!narrow && (
+                  <>
+                    <td
+                      data-label="入口 / 落地"
+                      title="IP 数据库归属，不代表已验证的物理中转路线"
+                    >
+                      <RouteChip entry={n.entry_country} exit={n.exit_country} withFlags />
+                    </td>
+                    {!hideOperator && (
+                      <td className="col-operator" data-label="落地运营商">
+                        {!n.exit_asn ? (
+                          <span className="faint">—</span>
+                        ) : !opName || opName === asn ? (
+                          <span className="op-name mono">{asn}</span>
+                        ) : (
+                          <div className="op-cell">
+                            <span className="op-name" title={opName}>
+                              {opName}
+                            </span>
+                            <span className="op-asn mono">{asn}</span>
+                          </div>
+                        )}
+                      </td>
                     )}
-                  </td>
+                    <td className="num" data-label="本次 HTTP">
+                      {n.last_checked_at ? <details>
+                        <summary aria-label="查看检测耗时">{formatMs(n.current_http_ms)}</summary>
+                        <div>整个尝试 {formatMs(n.attempt_ms)}</div>
+                        {n.success_http_at ? <div>最近成功 {formatMs(n.success_http_ms)} · {formatAgo(n.success_http_at)}</div>
+                          : n.current_http_ms == null && n.retained_http_ms != null && <div>历史留存 {formatMs(n.retained_http_ms)} · 时间未知</div>}
+                      </details> : "—"}
+                    </td>
+                    <td className="num muted" data-label="最近检测">
+                      {formatAgo(n.last_checked_at)}
+                    </td>
+                  </>
                 )}
-                <td className="num" data-label="本次 HTTP">
-                  {n.last_checked_at ? <details>
-                    <summary aria-label="查看检测耗时">{formatMs(n.current_http_ms)}</summary>
-                    <div>整个尝试 {formatMs(n.attempt_ms)}</div>
-                    {n.success_http_at ? <div>最近成功 {formatMs(n.success_http_ms)} · {formatAgo(n.success_http_at)}</div>
-                      : n.current_http_ms == null && n.retained_http_ms != null && <div>历史留存 {formatMs(n.retained_http_ms)} · 时间未知</div>}
-                  </details> : "—"}
-                </td>
-                <td className="num muted" data-label="最近检测">
-                  {formatAgo(n.last_checked_at)}
-                </td>
               </tr>
             );
           })}

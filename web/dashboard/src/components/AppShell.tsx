@@ -34,7 +34,7 @@ const NAV_ITEMS: Array<{
   { key: "overview", label: "总览", icon: LayoutGrid, mobilePrimary: true },
   { key: "nodes", label: "节点", icon: Server, mobilePrimary: true },
   { key: "sources", label: "来源", icon: FolderGit2, mobilePrimary: true },
-  { key: "exports", label: "导出", icon: Download, mobilePrimary: true },
+  { key: "exports", label: "订阅", icon: Download, mobilePrimary: true },
   { key: "ops", label: "运维", icon: Activity, mobilePrimary: false },
 ];
 

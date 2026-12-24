@@ -3,13 +3,11 @@ import {
   Download,
   RefreshCw,
   SlidersHorizontal,
-  X,
 } from "lucide-react";
 import { ApiError, api, getReadRevision, invalidateReads, readAPI, subscribeReadRevision } from "../api/client";
 import {
   EmptyState,
   ErrorState,
-  FlexSegment,
   Pagination,
   SearchField,
   SkeletonBlock,
@@ -21,8 +19,6 @@ import {
   NODE_COLUMNS,
   NODE_SQL_SORT,
   PERCENT_KEYS,
-  displayFilterValue,
-  filterLabel,
   legacyBucketsFromParams,
   sortNodeItems,
   statusFilters,
@@ -30,7 +26,7 @@ import {
   type SortDir,
 } from "../lib/filters";
 import { formatNumber, percentToRatio } from "../lib/format";
-import { BUCKETS, BUCKET_HINT, BUCKET_TEXT, VANTAGES, bucketOfNode } from "../lib/grades";
+import { BUCKETS, bucketOfNode } from "../lib/grades";
 import { pageHref, type PageName } from "../lib/router";
 import { useApp } from "../state/AppContext";
 import {
@@ -50,10 +46,15 @@ import type {
   QualityBucket,
   Vantage,
 } from "../types/api";
+import { ActiveFilters } from "./nodes/ActiveFilters";
+import { GradeFilter } from "./nodes/GradeFilter";
 import { NodeAsnView } from "./nodes/NodeAsnView";
 import { NodeCountriesView } from "./nodes/NodeCountriesView";
 import { NodeFilterDrawer } from "./nodes/NodeFilterDrawer";
+import { NodePeek } from "./nodes/NodePeek";
 import { NodeTable } from "./nodes/NodeTable";
+import { SelectionBar } from "./nodes/SelectionBar";
+import { useSteadyRow } from "./nodes/useSteadyRow";
 
 const PAGE_SIZES = [50, 100, 200] as const;
 const VIEWS: ReadonlyArray<["" | "country" | "asn", string]> = [
@@ -261,6 +262,9 @@ export function NodesPage({
 
   const vantage: Vantage = data?.vantage || (params.get("vantage") as Vantage) || "CN";
 
+  const pickedId = view ? null : params.get("pick");
+  const holdRow = useSteadyRow(pickedId);
+
   // Selection persisted per filter+vantage
   const selKey = JSON.stringify([listQuery, vantage]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => getSelectionForKey(selKey));
@@ -306,11 +310,22 @@ export function NodesPage({
         if (v === "" || v == null) next.delete(k);
         else next.set(k, v);
       }
+      next.delete("pick");
       if (!keepPage) next.delete("page");
       go("nodes", next);
     },
     [params, chosenBuckets, go],
   );
+
+  // Browsing nodes one after another should not fill the back button's history.
+  const setPicked = (id: string | null) => {
+    const row = id ?? pickedId;
+    if (row) holdRow(row);
+    const next = new URLSearchParams(params);
+    if (id) next.set("pick", id);
+    else next.delete("pick");
+    window.location.replace(pageHref("nodes", next));
+  };
 
   const resetAll = () => {
     go("nodes", new URLSearchParams({ vantage, ...(view ? { by: view } : {}) }));
@@ -363,10 +378,6 @@ export function NodesPage({
   const total = view ? displayedNodes.length : (data?.total ?? 0);
   const currentPage = data?.page ?? pageIndex;
   const totalPages = Math.max(1, Math.ceil(total / size));
-
-  const shownBuckets = BUCKETS.filter(
-    (b) => bucketCounts[b] > 0 || chosenBuckets.has(b) || ["S", "A", "B", "C", "D"].includes(b),
-  );
 
   const toggleBucket = (b: QualityBucket) => {
     const next = new Set(chosenBuckets);
@@ -511,9 +522,6 @@ export function NodesPage({
     );
   }
 
-  const spectrumSegments = BUCKETS.filter((b) => b !== "OFF" && bucketCounts[b] > 0);
-  const bucketTotal = shownBuckets.reduce((sum, b) => sum + bucketCounts[b], 0);
-
   return (
     <div className="page">
       <header className="page-header">
@@ -561,81 +569,6 @@ export function NodesPage({
           </button>
         </div>
       </header>
-
-      {/* Hero Grade Distribution & Multi-Select Filter */}
-      <section className="card spectrum-card" aria-label="等级分布（点选筛选）">
-        <div className="spectrum-head">
-          <div className="spectrum-vantage">
-            <label htmlFor="vantage-pick" className="spectrum-label">
-              等级视角
-            </label>
-            <select
-              id="vantage-pick"
-              className="select select-sm vantage-select"
-              value={vantage}
-              onChange={(e) => updateParams({ vantage: e.target.value })}
-            >
-              {VANTAGES.map(([k, text]) => (
-                <option key={k} value={k}>
-                  {text}
-                </option>
-              ))}
-            </select>
-          </div>
-          {chosenBuckets.size > 0 && (
-            <button
-              type="button"
-              className="btn btn-quiet btn-sm"
-              onClick={() => updateParams({ g: "" })}
-            >
-              取消等级筛选
-            </button>
-          )}
-        </div>
-
-        <div className="grade-tiles" role="group" aria-label="按等级筛选（可多选）">
-          {shownBuckets.map((b) => {
-            const active = chosenBuckets.has(b);
-            const dimmed = chosenBuckets.size > 0 && !active;
-            const disabled = bucketCounts[b] === 0 && !active;
-            const share = bucketTotal > 0 ? Math.round((bucketCounts[b] / bucketTotal) * 100) : 0;
-            return (
-              <button
-                key={b}
-                type="button"
-                className={`grade-filter-tile tile-${b}${active ? " is-active" : ""}${dimmed ? " is-dimmed" : ""}`}
-                aria-pressed={active}
-                disabled={disabled}
-                title={BUCKET_HINT[b]}
-                onClick={() => toggleBucket(b)}
-              >
-                <div className="tile-top">
-                  <span className="tile-count">{formatNumber(bucketCounts[b])}</span>
-                  {bucketTotal > 0 && bucketCounts[b] > 0 && (
-                    <span className="tile-share">{share}%</span>
-                  )}
-                </div>
-                <span className="tile-label">
-                  <span className={`swatch seg-${b}`} aria-hidden="true" />
-                  <span>{BUCKET_TEXT[b]}</span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {spectrumSegments.length > 0 && (
-          <div className="spectrum-track" aria-hidden="true">
-            {spectrumSegments.map((b) => (
-              <FlexSegment
-                key={b}
-                grow={bucketCounts[b]}
-                className={`seg-${b}${chosenBuckets.size > 0 && !chosenBuckets.has(b) ? " is-off" : ""}`}
-              />
-            ))}
-          </div>
-        )}
-      </section>
 
       {/* Unified Control Panel */}
       <div className="control-panel">
@@ -696,35 +629,21 @@ export function NodesPage({
           </div>
         </div>
 
-        {/* Active Filter Chips */}
-        {filterChips.length > 0 && (
-          <div className="chip-bar">
-            {filterChips.map(([key, value]) => {
-              const shown =
-                key === "provider_id"
-                  ? providers.find((p) => p.id === value)?.name || "已选"
-                  : key === "source_id"
-                    ? "已选来源"
-                    : displayFilterValue(key, value);
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  className="filter-chip"
-                  title="移除此条件"
-                  onClick={() => updateParams({ [key]: "" })}
-                >
-                  <span className="chip-key">{filterLabel(key)}</span>
-                  <span className="chip-val">{shown}</span>
-                  <X size={12} className="chip-x" aria-hidden="true" />
-                </button>
-              );
-            })}
-            <button type="button" className="btn btn-quiet btn-sm" onClick={resetAll}>
-              清除全部条件
-            </button>
-          </div>
-        )}
+        <GradeFilter
+          counts={bucketCounts}
+          chosen={chosenBuckets}
+          vantage={vantage}
+          onToggle={toggleBucket}
+          onClear={() => updateParams({ g: "" })}
+          onVantage={(value) => updateParams({ vantage: value })}
+        />
+
+        <ActiveFilters
+          chips={filterChips}
+          providers={providers}
+          onRemove={(key) => updateParams({ [key]: "" })}
+          onReset={resetAll}
+        />
       </div>
 
       {/* Main Content Body */}
@@ -780,105 +699,82 @@ export function NodesPage({
             }
           />
         ) : (
-          <div className="table-card">
-            <NodeTable
-              nodes={displayedNodes}
-              vantage={vantage}
-              sortKey={sortKey}
-              sortDir={sortDir}
-              onSort={handleSort}
-              selectedIds={selectedIds}
-              onToggleIds={toggleIds}
-              onShare={(n) => openShareNode(n)}
-              onNavigateDetail={handleNavigateDetail}
-              wrapClassName="table-wrap table-wrap-flush nodes-table-wrap"
-            />
-            <footer className="table-footer">
-              <span className="table-range">
-                第 {formatNumber(currentPage * size + 1)}–
-                {formatNumber(Math.min(total, (currentPage + 1) * size))} 个，共{" "}
-                {formatNumber(total)} 个
-              </span>
-              <label className="page-size-picker">
-                <span>每页</span>
-                <select
-                  name="size"
-                  className="select select-sm"
-                  value={size}
-                  onChange={(e) =>
-                    updateParams({
-                      size: e.target.value === String(PAGE_SIZES[0]) ? "" : e.target.value,
-                    })
-                  }
-                >
-                  {PAGE_SIZES.map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <Pagination
-                page={currentPage}
-                pages={totalPages}
-                onPage={(target) =>
-                  updateParams({ page: target ? String(target) : "" }, { keepPage: true })
-                }
+          <div className={pickedId ? "nodes-split" : undefined}>
+            <div className="table-card">
+              <NodeTable
+                nodes={displayedNodes}
+                vantage={vantage}
+                sortKey={sortKey}
+                sortDir={sortDir}
+                onSort={handleSort}
+                selectedIds={selectedIds}
+                onToggleIds={toggleIds}
+                onShare={(n) => openShareNode(n)}
+                onNavigateDetail={handleNavigateDetail}
+                wrapClassName="table-wrap table-wrap-flush nodes-table-wrap"
+                pickedId={pickedId}
+                onPick={setPicked}
               />
-            </footer>
+              <footer className="table-footer">
+                <span className="table-range">
+                  第 {formatNumber(currentPage * size + 1)}–
+                  {formatNumber(Math.min(total, (currentPage + 1) * size))} 个，共{" "}
+                  {formatNumber(total)} 个
+                </span>
+                <label className="page-size-picker">
+                  <span>每页</span>
+                  <select
+                    name="size"
+                    className="select select-sm"
+                    value={size}
+                    onChange={(e) =>
+                      updateParams({
+                        size: e.target.value === String(PAGE_SIZES[0]) ? "" : e.target.value,
+                      })
+                    }
+                  >
+                    {PAGE_SIZES.map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <Pagination
+                  page={currentPage}
+                  pages={totalPages}
+                  onPage={(target) =>
+                    updateParams({ page: target ? String(target) : "" }, { keepPage: true })
+                  }
+                />
+              </footer>
+            </div>
+            {pickedId && (
+              <NodePeek
+                key={`${pickedId}:${vantage}`}
+                id={pickedId}
+                vantage={vantage}
+                row={displayedNodes.find((n) => n.id === pickedId)}
+                onClose={() => setPicked(null)}
+                onFullDetail={handleNavigateDetail}
+              />
+            )}
           </div>
         )}
       </div>
 
       {/* Floating Selection Bar */}
       {selectedIds.size > 0 && (
-        <div className="selection-bar" role="region" aria-label="批量操作">
-          <strong className="selection-count">已选 {formatNumber(selectedIds.size)} 个</strong>
-          {selectedIds.size < total && (
-            <button
-              type="button"
-              className="sel-btn sel-btn-ghost"
-              disabled={widening}
-              onClick={() => void handleWidenSelection()}
-            >
-              {widening ? "读取中…" : `选中全部 ${formatNumber(total)} 个结果`}
-            </button>
-          )}
-          <span className="sel-divider" aria-hidden="true" />
-          <button
-            type="button"
-            className="sel-btn sel-btn-primary"
-            disabled={bulkBusy}
-            onClick={() => void handleTestSelected()}
-          >
-            检测所选
-          </button>
-          <button
-            type="button"
-            className="sel-btn"
-            disabled={bulkBusy}
-            onClick={() => void handleBulkEnabled(true)}
-          >
-            启用
-          </button>
-          <button
-            type="button"
-            className="sel-btn"
-            disabled={bulkBusy}
-            title="停用后不再检测和导出"
-            onClick={() => void handleBulkEnabled(false)}
-          >
-            停用
-          </button>
-          <button
-            type="button"
-            className="sel-btn sel-btn-ghost"
-            disabled={bulkBusy}
-            onClick={clearSelection}
-          >
-            取消选择
-          </button>
-        </div>
+        <SelectionBar
+          selected={selectedIds.size}
+          total={total}
+          widening={widening}
+          busy={bulkBusy}
+          onWiden={() => void handleWidenSelection()}
+          onTest={() => void handleTestSelected()}
+          onEnabled={(enabled) => void handleBulkEnabled(enabled)}
+          onClear={clearSelection}
+        />
       )}
 
       {drawerOpen && (

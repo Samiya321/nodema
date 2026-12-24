@@ -49,7 +49,7 @@ export function ExportDetailView({
     return (
       <div className="page">
         <a href="#/exports" className="back-link">
-          <ArrowLeft size={15} /> 返回导出
+          <ArrowLeft size={15} /> 返回订阅列表
         </a>
         <section className="card">
           <SkeletonBlock lines={5} />
@@ -62,7 +62,7 @@ export function ExportDetailView({
     return (
       <div className="page">
         <a href="#/exports" className="back-link">
-          <ArrowLeft size={15} /> 返回导出
+          <ArrowLeft size={15} /> 返回订阅列表
         </a>
         <section className="card">
           <ErrorState
@@ -85,7 +85,7 @@ export function ExportDetailView({
     <div className="page">
       <a href="#/exports" className="back-link">
         <ArrowLeft size={15} />
-        <span>返回导出</span>
+        <span>返回订阅列表</span>
       </a>
 
       <header className="page-header">

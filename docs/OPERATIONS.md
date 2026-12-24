@@ -76,7 +76,7 @@ gh workflow run entry-probe.yml --repo Samiya321/nodema --ref main -f refresh_on
 | --- | --- |
 | 点了同步没反应 | 仓库 Actions 页面有没有新运行；没有就检查 `GITHUB_DISPATCH_TOKEN` 是否过期 |
 | 检测没完成 | `daily-check.yml` 日志里的 `scan_publication` 分阶段耗时；用同一 `run_id` 续跑 |
-| 订阅返回 503 | “订阅导出”里的状态和错误码；点“重新生成” |
+| 订阅返回 503 | “订阅”页里的状态和错误码；点右侧“⋯”里的“立即更新内容” |
 | 页面打开慢或 503 | Worker 日志的 `api_request`，看路由、状态和耗时 |
 | 接入测量停了 | “运维 → 接入测量”的最近时间；检查 Globalping token |
 | 数据库连不上 | 主机上 `docker compose -f compose.yml -f tunnel.yml ps` 和 `curl -fsS http://127.0.0.1:20241/ready` |

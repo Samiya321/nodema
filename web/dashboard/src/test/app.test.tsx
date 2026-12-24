@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "../App";
 import { invalidateSession } from "../api/client";
 
@@ -376,11 +376,14 @@ describe("Nodema Dashboard App", () => {
     expect(calls.filter((c) => c.startsWith("GET /api/nodes?")).length).toBe(1);
 
     fireEvent.click(link);
+    const panel = await screen.findByRole("complementary", { name: "节点详情" });
+    fireEvent.click(await within(panel).findByRole("link", { name: /完整详情/ }));
+    expect(calls.filter((c) => c.startsWith("GET /api/nodes?")).length).toBe(1);
     window.location.hash = "#/nodes?node=node-1&vantage=CN";
     fireEvent(window, new HashChangeEvent("hashchange"));
 
     const backLink = await screen.findByRole("link", { name: "返回节点列表" });
-    expect(backLink).toHaveAttribute("href", "#/nodes?g=S&udp=1");
+    expect(backLink).toHaveAttribute("href", "#/nodes?g=S&udp=1&pick=node-1");
   });
 
   it("supports '/' shortcut, Enter commit, clear button, and modal scroll lock", async () => {

@@ -1,66 +1,14 @@
 import { useState } from "react";
-import { Check, Copy, Plus } from "lucide-react";
-import { api } from "../../api/client";
+import { Plus } from "lucide-react";
 import { SkeletonBlock, StatusBadge } from "../../components/ui";
 import { formatAgo, formatNumber } from "../../lib/format";
 import { exportHref, pageHref } from "../../lib/router";
-import { useApp } from "../../state/AppContext";
 import type { ExportProfile } from "../../types/api";
+import { CopyLinkButton, type SubscriptionLink } from "../exports/CopyLinkButton";
 import { EXPORT_STATES, formatName } from "../exports/formats";
-import { SubscriptionLinkModal, subscriptionUrl } from "../exports/SubscriptionLinkModal";
+import { SubscriptionLinkModal } from "../exports/SubscriptionLinkModal";
 
 const SHOWN = 5;
-const COPIED_MS = 2000;
-
-interface SubscriptionLink {
-  id: string;
-  token: string;
-}
-
-function CopyLinkButton({
-  profile,
-  onManualCopy,
-}: {
-  profile: ExportProfile;
-  onManualCopy: (link: SubscriptionLink) => void;
-}) {
-  const { toast, fail } = useApp();
-  const [state, setState] = useState<"idle" | "busy" | "copied">("idle");
-
-  const copy = async () => {
-    setState("busy");
-    let link: SubscriptionLink;
-    try {
-      link = await api<SubscriptionLink>(`/exports/${encodeURIComponent(profile.id)}/link`);
-    } catch (err) {
-      setState("idle");
-      fail(err);
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(subscriptionUrl(link.id, link.token));
-      setState("copied");
-      toast(`已复制「${profile.name}」的订阅链接。`, "ok");
-      window.setTimeout(() => setState("idle"), COPIED_MS);
-    } catch {
-      setState("idle");
-      onManualCopy(link);
-    }
-  };
-
-  return (
-    <button
-      type="button"
-      className="btn"
-      disabled={state === "busy"}
-      aria-label={`复制「${profile.name}」的订阅链接`}
-      onClick={() => void copy()}
-    >
-      {state === "copied" ? <Check size={14} /> : <Copy size={14} />}
-      {state === "copied" ? "已复制" : "复制链接"}
-    </button>
-  );
-}
 
 function SubscriptionRow({
   profile,

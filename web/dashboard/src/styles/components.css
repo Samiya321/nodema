@@ -25,18 +25,10 @@
   min-width: 0;
 }
 
-.card-head-wrap {
-  flex-wrap: wrap;
-}
-
 .card-head h2 {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-}
-
-.head-icon {
-  color: var(--ink-3);
 }
 
 .card-action {
@@ -52,35 +44,74 @@
 
 /* Stat Strip */
 .stat-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
   margin: 0;
+  padding: 11px 20px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
-  box-shadow: var(--shadow-xs);
-  overflow: hidden;
 }
 
 .stat-strip > div {
-  padding: 14px 18px;
-  border-right: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  margin: 0 -1px -1px 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
 }
 
 .stat-strip dt {
-  font-size: 12px;
-  color: var(--ink-3);
-  font-weight: 500;
+  font-size: 13px;
+  color: var(--ink-2);
 }
 
 .stat-strip dd {
-  margin: 4px 0 0;
-  font-size: 21px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
   white-space: nowrap;
+}
+
+/* Row menu */
+.row-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  min-width: 156px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-md);
+}
+
+.row-menu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--ink-1);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row-menu button:hover {
+  background: var(--bg-hover);
+}
+
+.row-menu .is-danger {
+  color: var(--bad);
+}
+
+.toolbar-end {
+  margin-left: auto;
 }
 
 /* Callouts */
@@ -550,7 +581,7 @@
   width: 100%;
   height: var(--bar-h, 8%);
   border-radius: 4px;
-  background: linear-gradient(180deg, var(--accent) 0%, color-mix(in srgb, var(--accent) 72%, var(--info)) 100%);
+  background: var(--accent);
   transition: height 0.3s ease;
 }
 

@@ -8,144 +8,159 @@
 }
 
 /* ==================== NODES ==================== */
-.spectrum-card {
-  padding: 16px 20px;
-  gap: 14px;
-}
-
-.spectrum-head {
+.grade-filter {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
   flex-wrap: wrap;
+  gap: 10px 16px;
 }
 
-.spectrum-vantage {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.spectrum-label {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--ink-2);
-}
-
-.vantage-select {
-  font-weight: 600;
-}
-
-.grade-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 8px;
-}
-
-.grade-filter-tile {
-  --sw: var(--g-NONE);
-  position: relative;
-  display: grid;
-  justify-items: start;
-  gap: 3px;
-  padding: 11px 13px 10px;
-  border-radius: var(--r-md);
-  border: 1px solid var(--border);
-  background: var(--bg-subtle);
-  text-align: left;
-  cursor: pointer;
-  overflow: hidden;
-  transition: border-color 0.14s ease, background 0.14s ease, opacity 0.14s ease, transform 0.14s ease;
-}
-
-.grade-filter-tile::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3.5px;
-  background: var(--sw);
-}
-
-.tile-S { --sw: var(--g-S); }
-.tile-A { --sw: var(--g-A); }
-.tile-B { --sw: var(--g-B); }
-.tile-C { --sw: var(--g-C); }
-.tile-D { --sw: var(--g-D); }
-.tile-PENDING { --sw: var(--g-PENDING); }
-.tile-NONE { --sw: var(--g-NONE); }
-.tile-OFF { --sw: var(--g-OFF); }
-
-.tile-top {
-  width: 100%;
+.grade-chips {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
 
-.tile-count {
-  font-size: 23px;
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  line-height: 1.15;
+.grade-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-surface);
   color: var(--ink-1);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
 }
 
-.tile-share {
-  font-size: 11.5px;
-  font-weight: 600;
+.grade-chip strong {
+  font-weight: 500;
   color: var(--ink-3);
 }
 
-.tile-label {
+.grade-chip:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.grade-chip.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+.grade-chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.vantage-pick {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 500;
+  gap: 8px;
+  font-size: 12.5px;
   color: var(--ink-2);
 }
 
-.grade-filter-tile:hover:not(:disabled) {
-  border-color: var(--border-strong);
-  background: var(--bg-surface);
-  transform: translateY(-1px);
+/* List on the left, the opened node on the right */
+.nodes-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 376px;
+  gap: 16px;
+  align-items: start;
 }
 
-.grade-filter-tile.is-active {
-  border-color: var(--sw);
-  background: color-mix(in srgb, var(--sw) 9%, var(--bg-surface));
-  box-shadow: inset 0 0 0 1px var(--sw);
+.nodes-split .col-node-name {
+  min-width: 0;
+  max-width: 260px;
 }
 
-.grade-filter-tile.is-dimmed {
-  opacity: 0.48;
+/* The panel repeats the grading basis, so its room goes to the name and rows keep their height. */
+.nodes-split .grade-cell-caption {
+  display: none;
 }
 
-.grade-filter-tile:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-.spectrum-track {
-  display: flex;
-  gap: 2px;
-  height: 8px;
-  border-radius: 4px;
+.nodes-split .node-meta-inline {
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.spectrum-track > span {
-  min-width: 5px;
-  border-radius: 3px;
-  transition: opacity 0.2s ease;
+.data-table tbody tr.is-open td {
+  background: var(--bg-pick);
 }
 
-.spectrum-track > span.is-off {
-  opacity: 0.16;
+.node-peek {
+  position: sticky;
+  top: calc(var(--topbar-h) + 16px);
+  max-height: calc(100vh - var(--topbar-h) - 32px);
+  overflow-y: auto;
+}
+
+.peek-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.peek-head h2 {
+  padding-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.peek-facts {
+  margin: 0;
+}
+
+.peek-facts > div {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 12px;
+  padding: 7px 0;
+  border-top: 1px solid var(--border);
+}
+
+.peek-facts dt {
+  color: var(--ink-3);
+}
+
+.peek-facts dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.peek-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.peek-links a,
+.peek-more {
+  color: var(--accent);
+}
+
+.peek-links a:hover,
+.peek-more:hover {
+  text-decoration: underline;
+}
+
+.node-peek .timeline-grid {
+  gap: 4px;
+}
+
+.node-peek .timeline-cell {
+  padding-inline: 0;
+  font-size: 11.5px;
 }
 
 /* Controls Row */
@@ -156,6 +171,11 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
+}
+
+.toolbar .search-wrap {
+  flex: 1 1 180px;
+  max-width: 360px;
 }
 
 .quick-controls {
@@ -195,7 +215,8 @@
 }
 
 .pill-toggle.is-active .pill-toggle-count {
-  color: rgb(255 255 255 / 0.78);
+  color: inherit;
+  opacity: 0.8;
 }
 
 .pill-toggle.has-filters {
@@ -996,15 +1017,13 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 14px;
-  padding: 9px 14px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
+  gap: 8px 14px;
+  min-height: 46px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
 }
 
 .bulk-strip.is-active {
-  border-color: var(--accent);
   background: var(--bg-pick);
 }
 
@@ -1130,10 +1149,9 @@
   min-width: 155px;
 }
 
-.summary-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
+.export-content-cell {
+  max-width: 340px;
+  color: var(--ink-2);
 }
 
 .export-form-footer {
@@ -1159,6 +1177,10 @@
 }
 
 /* ==================== SETTINGS ==================== */
+.settings-body {
+  max-width: 880px;
+}
+
 .token-chips {
   display: flex;
   flex-wrap: wrap;
@@ -1246,12 +1268,6 @@
   .quick-controls {
     margin-left: 0;
   }
-  .grade-tiles {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .tile-count {
-    font-size: 20px;
-  }
   .asn-group-summary {
     grid-template-columns: 16px auto minmax(0, 1fr) auto;
   }
@@ -1277,9 +1293,6 @@
 }
 
 @media (max-width: 440px) {
-  .grade-tiles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .timeline-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }

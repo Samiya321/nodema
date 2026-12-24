@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { ArrowLeft, Play, Power, QrCode, RefreshCw } from "lucide-react";
-import { ApiError, api, invalidateReads, useApiQuery } from "../api/client";
+import { ApiError, api, useApiQuery } from "../api/client";
 import {
   CopyPageLinkButton,
   EmptyState,
@@ -26,11 +26,11 @@ import { gradeEvidenceText, vantageName } from "../lib/grades";
 import { exportHref, nodeHref, pageHref } from "../lib/router";
 import { useApp } from "../state/AppContext";
 import {
-  invalidateNodeCaches,
   resolveDetailReturnTo,
   type NodeListReturnState,
 } from "../state/nodeListStore";
 import type { NodeAccessData, NodeAliasRow, NodeDetail, NodeListItem, Vantage } from "../types/api";
+import { useNodeToggle } from "./nodes/useNodeToggle";
 import { UdpSummary } from "./nodes/UdpSummary";
 import { WeekTimeline } from "./nodes/WeekTimeline";
 import { FoldSection, AccessContent } from "./nodes/AccessContent";
@@ -42,7 +42,7 @@ const MEASURE_LABEL: Record<string, string> = {
 };
 
 export function NodeDetailPage({ params }: { params: URLSearchParams }) {
-  const { toast, fail, testNodes, openShareNode } = useApp();
+  const { fail, testNodes, openShareNode } = useApp();
   const id = params.get("node") || "";
   const requestedVantage = params.get("vantage") || "";
   const [returnTo] = useState<NodeListReturnState | null>(() => resolveDetailReturnTo());
@@ -71,8 +71,7 @@ export function NodeDetailPage({ params }: { params: URLSearchParams }) {
   const [aliases, setAliases] = useState<NodeAliasRow[] | null>(null);
   const [aliasesLoading, setAliasesLoading] = useState(false);
 
-  // Action states
-  const [toggling, setToggling] = useState(false);
+  const { toggling, toggle } = useNodeToggle(node, refetch);
 
   const backHref =
     returnTo?.href || pageHref("nodes", requestedVantage ? { vantage: requestedVantage } : {});
@@ -129,25 +128,6 @@ export function NodeDetailPage({ params }: { params: URLSearchParams }) {
       fail(err);
     } finally {
       setAliasesLoading(false);
-    }
-  };
-
-  const handleToggleEnabled = async () => {
-    if (!node || toggling) return;
-    setToggling(true);
-    try {
-      await api(`/nodes/${encodeURIComponent(node.id)}`, {
-        method: "PATCH",
-        body: { enabled: !node.enabled },
-      });
-      toast(node.enabled ? "已停用，不再检测和导出。" : "已启用。", "ok");
-      invalidateNodeCaches();
-      invalidateReads();
-      refetch();
-    } catch (err) {
-      fail(err);
-    } finally {
-      setToggling(false);
     }
   };
 
@@ -280,7 +260,7 @@ export function NodeDetailPage({ params }: { params: URLSearchParams }) {
             type="button"
             className="btn"
             disabled={toggling}
-            onClick={() => void handleToggleEnabled()}
+            onClick={() => void toggle()}
           >
             <Power size={14} />
             <span>{node.enabled ? "停用此节点" : "启用此节点"}</span>
@@ -343,7 +323,7 @@ export function NodeDetailPage({ params }: { params: URLSearchParams }) {
                 检测分组 · {KIND_LABEL[node.classification.node_group]}
               </span>
               <span className={`badge badge-${node.classification.eligible ? "ok" : "mute"}`}>
-                {node.classification.eligible ? "具备检测资格" : "不参与检测或导出"}
+                {node.classification.eligible ? "具备检测资格" : "不参与检测，也不进入订阅"}
               </span>
             </div>
             <p className="hint">{CLASSIFICATION_REASONS[node.classification.classification_basis]}</p>

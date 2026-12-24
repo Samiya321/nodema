@@ -266,24 +266,6 @@ export function SourcesListTab({
 
   return (
     <div className="stack">
-      <div className="section-bar">
-        <p className="muted small">
-          共 {formatNumber(all?.length || 0)} 个来源
-          {derived.failedCount > 0
-            ? ` · ${formatNumber(derived.failedCount)} 个最近同步失败`
-            : " · 全部同步正常"}
-        </p>
-        <button
-          type="button"
-          className={importOpen ? "btn" : "btn btn-primary"}
-          aria-expanded={importOpen}
-          onClick={() => setImportOpen((v) => !v)}
-        >
-          {importOpen ? <X size={14} /> : <Plus size={14} />}
-          <span>{importOpen ? "收起导入" : "添加来源"}</span>
-        </button>
-      </div>
-
       {rootId && (
         <div className="callout callout-info row-between">
           <span>
@@ -295,8 +277,6 @@ export function SourcesListTab({
           </a>
         </div>
       )}
-
-      {importOpen && <ImportSection onImported={reload} />}
 
       {/* Filter Toolbar */}
       <div className="control-panel">
@@ -359,63 +339,20 @@ export function SourcesListTab({
               </option>
             ))}
           </select>
+
+          <button
+            type="button"
+            className={`toolbar-end ${importOpen ? "btn" : "btn btn-primary"}`}
+            aria-expanded={importOpen}
+            onClick={() => setImportOpen((v) => !v)}
+          >
+            {importOpen ? <X size={14} /> : <Plus size={14} />}
+            <span>{importOpen ? "收起导入" : "添加来源"}</span>
+          </button>
         </div>
       </div>
 
-      {/* Inline Bulk Action Strip */}
-      <div className={`bulk-strip${selectedIds.size > 0 ? " is-active" : ""}`}>
-        <label
-          className="check-label"
-          title="选择当前筛选条件下的全部来源（含其他页和折叠的子来源）"
-        >
-          <input
-            type="checkbox"
-            checked={allSelected}
-            onChange={(e) => toggleSelectAll(e.target.checked)}
-          />
-          <span>全选</span>
-        </label>
-        <span className="bulk-strip-count">
-          {selectedIds.size > 0
-            ? `已选 ${formatNumber(selectedIds.size)} 个`
-            : `共 ${formatNumber(derived.selectable.length)} 个来源`}
-        </span>
-        <div className="bulk-strip-actions">
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            disabled={selectedIds.size === 0 || bulkBusy}
-            onClick={() => void syncSelected()}
-          >
-            同步所选
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            disabled={selectedIds.size === 0 || bulkBusy}
-            onClick={() => void runBatch("enable", (n) => `已启用 ${n} 个。`)}
-          >
-            启用
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            disabled={selectedIds.size === 0 || bulkBusy}
-            onClick={() => void runBatch("disable", (n) => `已暂停 ${n} 个。`)}
-          >
-            暂停
-          </button>
-          <button
-            type="button"
-            className="btn btn-danger btn-sm"
-            disabled={selectedIds.size === 0 || bulkBusy}
-            onClick={() => void runBatch("delete", (n) => `已删除 ${n} 个。`)}
-          >
-            <Trash2 size={13} />
-            删除
-          </button>
-        </div>
-      </div>
+      {importOpen && <ImportSection onImported={reload} />}
 
       {/* Table */}
       {visibleRows.length === 0 ? (
@@ -431,6 +368,65 @@ export function SourcesListTab({
         </div>
       ) : (
         <div className="table-card">
+          <div className={`bulk-strip${selectedIds.size > 0 ? " is-active" : ""}`}>
+            <label
+              className="check-label"
+              title="选择当前筛选条件下的全部来源（含其他页和折叠的子来源）"
+            >
+              <input
+                type="checkbox"
+                checked={allSelected}
+                onChange={(e) => toggleSelectAll(e.target.checked)}
+              />
+              <span>全选</span>
+            </label>
+            <span className="bulk-strip-count">
+              {selectedIds.size > 0
+                ? `已选 ${formatNumber(selectedIds.size)} 个`
+                : `共 ${formatNumber(derived.selectable.length)} 个来源${
+                    derived.failedCount > 0 && derived.selectable.length === all?.length
+                      ? `，${formatNumber(derived.failedCount)} 个最近同步失败`
+                      : ""
+                  }`}
+            </span>
+            {selectedIds.size > 0 && (
+              <div className="bulk-strip-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={bulkBusy}
+                  onClick={() => void syncSelected()}
+                >
+                  同步所选
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={bulkBusy}
+                  onClick={() => void runBatch("enable", (n) => `已启用 ${n} 个。`)}
+                >
+                  启用
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={bulkBusy}
+                  onClick={() => void runBatch("disable", (n) => `已暂停 ${n} 个。`)}
+                >
+                  暂停
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  disabled={bulkBusy}
+                  onClick={() => void runBatch("delete", (n) => `已删除 ${n} 个。`)}
+                >
+                  <Trash2 size={13} />
+                  删除
+                </button>
+              </div>
+            )}
+          </div>
           <div className="table-wrap table-wrap-flush">
             <table className="data-table">
               <thead>

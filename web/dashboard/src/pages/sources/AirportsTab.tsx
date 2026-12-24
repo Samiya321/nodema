@@ -192,7 +192,7 @@ export function AirportsTab({
   const deleteSource = async (s: EnrichedAirport) => {
     const res = await confirm({
       title: "删除订阅",
-      message: `删除「${s.name}」？它的节点将不再检测和导出。`,
+      message: `删除「${s.name}」？它的节点将不再检测，也不会进入你的订阅。`,
       action: "删除",
       danger: true,
     });
@@ -351,7 +351,7 @@ export function AirportsTab({
       </div>
 
       <p className="hint">
-        过期、流量用完或暂停的订阅，其节点不会参与检测和导出。同一机场的多条订阅会按官网或名称自动归组，也可以手动移动。
+        过期、流量用完或暂停的订阅，其节点不会检测，也不会进入你的订阅。同一机场的多条订阅会按官网或名称自动归组，也可以手动移动。
       </p>
 
       {/* Provider Groups */}

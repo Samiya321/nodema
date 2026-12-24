@@ -6,7 +6,7 @@ export const PAGE_TITLES: Record<PageName, string> = {
   overview: "总览",
   nodes: "节点",
   sources: "来源",
-  exports: "导出",
+  exports: "订阅",
   ops: "运维",
   settings: "设置",
 };
