@@ -6,6 +6,7 @@ export const exportFormats: Record<string, [string, string]> = {
   mihomo: ["text/yaml", "yaml"],
   singbox: ["application/json", "json"],
   uri: ["text/plain", "txt"],
+  surge: ["text/plain", "conf"],
   json: ["application/json", "json"],
   csv: ["text/csv", "csv"],
 };

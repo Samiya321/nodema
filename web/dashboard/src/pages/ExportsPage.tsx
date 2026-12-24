@@ -180,7 +180,7 @@ function ExportsListView({
         <div>
           <h1 className="page-title">导出</h1>
           <p className="page-subtitle">
-            按条件预生成 Mihomo / sing-box / URI / JSON / CSV 固定私有订阅链接
+            固定的私有订阅链接，内容每天自动更新；支持 Clash、小火箭、Surge 等客户端
           </p>
         </div>
         <button

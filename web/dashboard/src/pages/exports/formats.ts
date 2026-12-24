@@ -2,9 +2,10 @@ import { type Tone } from "../../lib/format";
 import type { ExportFormat } from "../../types/api";
 
 export const FORMATS: ReadonlyArray<[ExportFormat, string]> = [
-  ["mihomo", "Mihomo / Clash Meta"],
+  ["mihomo", "Clash / Mihomo"],
+  ["uri", "小火箭 / v2rayN（节点链接）"],
+  ["surge", "Surge（iOS 6.0、Mac 6.12 或更新）"],
   ["singbox", "sing-box"],
-  ["uri", "节点链接（URI）"],
   ["json", "JSON 报告"],
   ["csv", "CSV 报告"],
 ];

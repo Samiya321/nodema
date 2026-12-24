@@ -610,7 +610,7 @@ export interface SourceLineageResponse {
 }
 
 // ---- Exports ----
-export type ExportFormat = "mihomo" | "singbox" | "uri" | "json" | "csv";
+export type ExportFormat = "mihomo" | "singbox" | "uri" | "surge" | "json" | "csv";
 export type ExportStatus =
   | "READY"
   | "UPDATING"
@@ -633,6 +633,7 @@ export interface ExportFilterSpec {
   quality_buckets?: QualityBucket[];
   best_per_server?: boolean;
   one_per_endpoint?: boolean;
+  max_per_country?: number;
   fixed_exit_udp?: boolean;
   udp?: boolean;
   exit_ip_type?: IpType | "";

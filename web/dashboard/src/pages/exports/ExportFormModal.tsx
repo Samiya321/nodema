@@ -26,6 +26,7 @@ import type {
 } from "../../types/api";
 import { FORMATS } from "./formats";
 import { CandidatePreview } from "./CandidatePreview";
+import { CURATED_DEFAULTS, CURATED_RULES, isCurated } from "./curated";
 
 export function ExportFormModal({
   providers,
@@ -43,7 +44,12 @@ export function ExportFormModal({
   onSaved: (result: ExportProfile) => void;
 }) {
   const { fail } = useApp();
-  const initialSpec = profile?.filter_spec || seed;
+  const startCurated = profile ? isCurated(profile.filter_spec) : Object.keys(seed).length === 0;
+  const initialSpec = useMemo<ExportFilterSpec>(
+    () => profile?.filter_spec || (startCurated ? { ...CURATED_RULES, ...CURATED_DEFAULTS } : seed),
+    [profile, seed, startCurated],
+  );
+  const [curated, setCurated] = useState(startCurated);
 
   const [name, setName] = useState(profile?.name || "我的订阅");
   const [format, setFormat] = useState<ExportFormat>(profile?.format || "mihomo");
@@ -63,6 +69,9 @@ export function ExportFormModal({
   const [sort, setSort] = useState<string>(initialSpec.sort || "quality_grade:asc");
   const [limit, setLimit] = useState<string>(
     initialSpec.limit && initialSpec.limit < 100000 ? String(initialSpec.limit) : "",
+  );
+  const [perCountry, setPerCountry] = useState<string>(
+    initialSpec.max_per_country ? String(initialSpec.max_per_country) : "",
   );
   const [enabledFilter, setEnabledFilter] = useState<string>(
     initialSpec.enabled == null ? "" : String(initialSpec.enabled),
@@ -91,10 +100,22 @@ export function ExportFormModal({
 
   // Build API filter payload cleanly
   const buildFilters = useCallback((): ExportFilterSpec => {
+    if (curated) {
+      return {
+        ...CURATED_RULES,
+        max_per_country: Number(perCountry) || CURATED_DEFAULTS.max_per_country,
+        limit: Number(limit) || CURATED_DEFAULTS.limit,
+        vantage,
+        ...(nodeGroup ? { node_group: nodeGroup as "SELF_HOSTED" | "AIRPORT" } : {}),
+      };
+    }
     // Preserve unknown keys from older API clients when editing
     const preserved: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(initialSpec)) {
-      if (!EXPORT_FILTER_KEYS.includes(k) && !["quality_buckets", "sort", "limit"].includes(k)) {
+      if (
+        !EXPORT_FILTER_KEYS.includes(k) &&
+        !["quality_buckets", "sort", "limit", "max_per_country"].includes(k)
+      ) {
         preserved[k] = v;
       }
     }
@@ -121,8 +142,11 @@ export function ExportFormModal({
     }
     f.sort = sort;
     if (limit.trim()) f.limit = Number(limit);
+    if (perCountry.trim()) f.max_per_country = Number(perCountry);
     return f;
   }, [
+    curated,
+    perCountry,
     initialSpec,
     nodeGroup,
     providerId,
@@ -200,6 +224,26 @@ export function ExportFormModal({
   return (
     <Modal title={profile ? "编辑订阅方案" : "新建订阅方案"} wide onClose={onClose}>
       <form className="stack" onSubmit={handleSubmit}>
+        <div className="stack-xs">
+          <div className="segmented" role="group" aria-label="选节点的方式">
+            {([[true, "自动精选（推荐）"], [false, "自己定条件"]] as const).map(([value, label]) => (
+              <button
+                key={label}
+                type="button"
+                className={`seg-btn ${curated === value ? "is-active" : ""}`}
+                aria-pressed={curated === value}
+                onClick={() => setCurated(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {curated && (
+            <p className="hint">
+              每天挑等级 B 以上、近 7 天可用率至少 80%、累计可用过 3 天的节点；同一台服务器只留最好的一个，每个地区留前几名。
+            </p>
+          )}
+        </div>
         <div className="form-grid-3">
           <label className="field">
             <span className="field-label">方案名称</span>
@@ -249,6 +293,8 @@ export function ExportFormModal({
             </select>
           </label>
 
+          {!curated && (
+            <>
           <label className="field">
             <span className="field-label">机场</span>
             <select
@@ -301,6 +347,8 @@ export function ExportFormModal({
               onChange={(e) => setQ(e.target.value)}
             />
           </label>
+            </>
+          )}
 
           <label className="field">
             <span className="field-label">等级视角</span>
@@ -317,6 +365,8 @@ export function ExportFormModal({
             </select>
           </label>
 
+          {!curated && (
+            <>
           <label className="field">
             <span className="field-label">等级至少</span>
             <select
@@ -343,14 +393,31 @@ export function ExportFormModal({
               ))}
             </select>
           </label>
+            </>
+          )}
 
           <label className="field">
-            <span className="field-label">最多节点数</span>
+            <span className="field-label">每个地区最多</span>
+            <input
+              className="input"
+              type="number"
+              min={1}
+              max={100}
+              required={curated}
+              placeholder="留空不限"
+              value={perCountry}
+              onChange={(e) => setPerCountry(e.target.value)}
+            />
+          </label>
+
+          <label className="field">
+            <span className="field-label">总共最多</span>
             <input
               className="input"
               type="number"
               min={1}
               max={100000}
+              required={curated}
               placeholder="留空不限"
               value={limit}
               onChange={(e) => setLimit(e.target.value)}
@@ -358,6 +425,8 @@ export function ExportFormModal({
           </label>
         </div>
 
+        {!curated && (
+          <>
         <fieldset className="check-box-group">
           <legend>指定等级（留空不限）</legend>
           <div className="check-row-wrap">
@@ -453,6 +522,8 @@ export function ExportFormModal({
             ))}
           </div>
         </details>
+          </>
+        )}
 
         <p className="hint">
           订阅包含参与检测、最近检测正常的节点。估算按当前数据，生成时可能跳过格式不兼容的节点。

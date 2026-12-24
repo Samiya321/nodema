@@ -418,6 +418,7 @@ export function exportSummaryParts(spec: ExportFilterSpec = {}): string[] {
   if (spec.protocol) parts.push(spec.protocol);
   if (spec.best_per_server) parts.push("每服务器 1 个");
   if (spec.one_per_endpoint) parts.push("每入口 1 个");
+  if (spec.max_per_country) parts.push(`每地区最多 ${spec.max_per_country} 个`);
   if (spec.fixed_exit_udp) parts.push("固定出口和 UDP");
   if (spec.udp === true) parts.push("UDP 有回包");
   if (spec.exit_ip_type === "RESIDENTIAL") parts.push("家宽 IP");

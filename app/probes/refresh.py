@@ -38,20 +38,6 @@ from app.probes import planner
 from app.probes.policy import load_policy
 
 WINDOW = timedelta(days=7)
-GRADE_FILTERS = (
-    "quality_grade",
-    "min_quality_grade",
-    "quality_buckets",
-    "max_peak_rtt_ms",
-    "max_peak_loss",
-    "min_avail_7d",
-    "unreachable",
-    "endpoint_verified",
-    "route_asn",
-    "best_per_server",
-    "one_per_endpoint",
-    "fixed_exit_udp",
-)
 EXPORT_FIELDS = (
     "grade",
     "score",
@@ -486,19 +472,9 @@ def refresh(sessions, settings, *, if_due: bool = False, clock=None) -> dict:
                 [{**row, "computed_at": now} for row in rows[start : start + 2000]],
             )
         changed = before != after
-        invalidated = 0
         if changed:
+            # Published subscriptions keep serving until the next build replaces them.
             session.execute(sa.text("SELECT nodema_bump_catalog()"))
-            invalidated = session.execute(
-                sa.text(
-                    "UPDATE export_artifacts"
-                    " SET invalidated=true,requested_at=coalesce(requested_at,now())"
-                    " WHERE revoked_at IS NULL AND NOT invalidated"
-                    " AND (filter_spec ?| CAST(:keys AS text[])"
-                    " OR coalesce(filter_spec->>'sort','') ~ '(quality|peak|avail_7d)')"
-                ),
-                {"keys": list(GRADE_FILTERS)},
-            ).rowcount
     counts = defaultdict(int)
     for row in rows:
         if row["vantage"] == policy["default_vantage"]:
@@ -515,6 +491,5 @@ def refresh(sessions, settings, *, if_due: bool = False, clock=None) -> dict:
         "rows": len(rows),
         "timings": timings,
         "changed": changed,
-        "invalidated_exports": invalidated,
         "grades": dict(counts),
     }

@@ -18,7 +18,8 @@ import {
 } from "../lib/format";
 import { normalizeRoute, pageHref, readPageParam } from "../lib/router";
 import { computeAsnStats } from "../pages/nodes/NodeAsnView";
-import type { NodeListItem } from "../types/api";
+import { CURATED_DEFAULTS, CURATED_RULES, isCurated } from "../pages/exports/curated";
+import type { ExportFilterSpec, NodeListItem } from "../types/api";
 
 describe("format helpers", () => {
   it("formats bytes, percentages, ms, flags, and operator labels", () => {
@@ -34,6 +35,16 @@ describe("format helpers", () => {
     expect(
       classificationLabel({ classification_basis: "SHARED_CREDENTIAL", node_group: "AIRPORT" }),
     ).toBe("共享推定");
+  });
+});
+
+describe("curated subscription", () => {
+  const spec = { ...CURATED_RULES, ...CURATED_DEFAULTS, vantage: "CN" } as ExportFilterSpec;
+  it("is recognised after saving, whatever amounts were chosen", () => {
+    expect(isCurated({ ...spec, limit: 50, max_per_country: 8, node_group: "SELF_HOSTED" })).toBe(true);
+    expect(isCurated({ ...spec, protocol: "vless" })).toBe(false);
+    expect(isCurated({ ...spec, min_quality_grade: "A" })).toBe(false);
+    expect(isCurated({})).toBe(false);
   });
 });
 

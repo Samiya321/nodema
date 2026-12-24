@@ -52,13 +52,16 @@ def test_all_protocols_import_dedupe_plaintext_scan_and_export(
     with service.sessions() as session:
         assert len(session.scalars(sa.select(NodeCurrentStatus)).all()) == 6
     exports = ExportClient(service, monitor_settings)
-    for format in ("mihomo", "singbox", "uri", "json", "csv"):
+    for format in ("mihomo", "singbox", "uri", "surge", "json", "csv"):
         artifact = exports.create(format, build=True)
         assert artifact["node_count"] == 6
         raw, _, _ = exports.download(artifact["id"], artifact["token"])
         if format in ("json", "csv"):
             assert b"synthetic-anytls" not in raw and b"synthetic:trojan@secret" not in raw
             assert b"00000000-0000-4000-8000" not in raw
+        elif format == "surge":
+            types = {line.split(" = ")[1].split(",")[0] for line in raw.decode().splitlines()}
+            assert types == {"ss", "trojan", "anytls", "hysteria2", "vmess", "vless"}
         else:
             parsed = parse_document(raw)
             assert parsed.complete and {n.identity["protocol"] for n in parsed.nodes} == set(

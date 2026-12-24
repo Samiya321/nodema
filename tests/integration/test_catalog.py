@@ -89,6 +89,27 @@ def test_catalog_filters_sort_nulls_and_stable_pagination_apply_to_exports(
     assert catalog.nodes()["total"] == 2
 
 
+def test_a_country_limit_keeps_the_best_nodes_of_each_country(
+    service, monitor_settings, fixture_bytes
+):
+    _, catalog = seed(service, monitor_settings, fixture_bytes, days=1)
+
+    def limited():
+        page = catalog.nodes(max_per_country=1, sort="current_http_ms:desc")
+        assert page["total"] == len(page["items"])
+        return [node["current_http_ms"] for node in page["items"]]
+
+    assert limited() == [50]
+    with service.sessions.begin() as session:
+        session.execute(
+            sa.text(
+                "UPDATE node_current_status SET last_exit_country='US'"
+                " WHERE last_http_duration_ms=10"
+            )
+        )
+    assert limited() == [50, 10]
+
+
 def test_available_nodes_keep_fresh_status_totals_and_page_bounds(
     service, monitor_settings, fixture_bytes
 ):
@@ -190,6 +211,7 @@ def test_database_names_escape_braces_and_query_rejects_invalid_ranges(
         {"min_age_days": 1.5},
         {"quality_buckets": [123]},
         {"archived": "yes"},
+        {"max_per_country": 0},
         {"entry_ip": {}},
         {"last_checked_after": "2026-11-09"},
     ):

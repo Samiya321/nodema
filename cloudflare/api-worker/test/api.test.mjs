@@ -444,9 +444,9 @@ fill_missing(session_factory(make_engine(os.environ['DATABASE_URL'])))`);
     assert.equal((await request("/api/nodes?sort=invalid:asc")).status, 400);
   });
   await t.test(
-    "five export formats, live eligibility and revocation",
+    "every export format, live eligibility and revocation",
     async () => {
-      for (const format of ["mihomo", "singbox", "uri", "json", "csv"]) {
+      for (const format of ["mihomo", "singbox", "uri", "surge", "json", "csv"]) {
         const response = await request("/api/exports", {
           method: "POST",
           data: { format },

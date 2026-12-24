@@ -85,7 +85,12 @@ def test_grades_are_computed_filtered_sorted_and_explained(
     with service.sessions.begin() as session:
         session.add(
             EntryRouteTrace(
-                prefix=PREFIX, vantage="CN-CT", hop_asns=[4134, 4809, 64510], reached=True
+                prefix=PREFIX,
+                vantage="CN-CT",
+                hop_asns=[4134, 4809, 64510],
+                reached=True,
+                # The refresh reads this process's clock, which can trail the database's.
+                measured_at=datetime.now(UTC) - timedelta(minutes=1),
             )
         )
     result = refresh.refresh(service.sessions, monitor_settings)
@@ -200,9 +205,13 @@ def test_grades_are_computed_filtered_sorted_and_explained(
         )
     same_letter = refresh.refresh(service.sessions, monitor_settings)
     assert same_letter["grades"] == {"S": 2}
-    assert same_letter["invalidated_exports"] >= 1
+    for name in (profile["id"], threshold["id"]):
+        current = exports.get(name)  # keeps serving while it waits for the rebuild
+        assert current["serving"] and current["status"] == "UPDATING"
     exports.build_pending()
-    assert exports.get(threshold["id"])["node_count"] == 0
+    kept = exports.get(threshold["id"])  # nobody qualifies: the last list is not wiped
+    assert (kept["node_count"], kept["serving"]) == (2, True)
+    assert (kept["status"], kept["error_code"]) == ("FAILED", "EXPORT_WOULD_BE_EMPTY")
     measure(service, port, rtt=0, received=0)  # half the samples lost: poor (C)
     assert refresh.refresh(service.sessions, monitor_settings)["grades"] == {"C": 2}
     with service.sessions.begin() as session:
@@ -225,7 +234,7 @@ def test_grades_are_computed_filtered_sorted_and_explained(
         assert set(proof["witness_ids"]) <= {row["id"] for row in detail["witnesses"]}
         assert detail["grades"]["CN-CT"]["samples"] == 0
     exports.build_pending()
-    assert exports.get(profile["id"])["node_count"] == 0
+    assert exports.get(profile["id"])["error_code"] == "EXPORT_WOULD_BE_EMPTY"
 
 
 def test_refresh_uses_runner_observation_clock_for_inclusive_cutoff(

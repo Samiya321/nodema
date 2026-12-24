@@ -755,3 +755,44 @@ BEGIN
  RETURN changed;
 END;
 $function$;
+
+CREATE OR REPLACE FUNCTION nodema_export_publication_changed()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+        DECLARE ids uuid[];
+        BEGIN
+          SELECT array_agg(DISTINCT node_id) INTO ids FROM changed_rows;
+          IF ids IS NOT NULL THEN
+            PERFORM nodema_bump_catalog();
+            PERFORM nodema_invalidate_exports(ids);
+          END IF;
+          RETURN NULL;
+        END;
+        $function$;
+
+CREATE OR REPLACE FUNCTION nodema_validate_export(fmt text, f jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+AS $function$
+DECLARE ordering text; lim integer; k text;
+BEGIN
+ IF fmt IS NULL OR fmt NOT IN ('mihomo','singbox','uri','json','csv') THEN RAISE EXCEPTION 'INVALID_EXPORT_FORMAT'; END IF;
+ IF jsonb_typeof(f)<>'object' OR (f ? 'status' AND f->>'status'<>'UP') OR
+ (f ? 'eligible' AND f->'eligible'<>'true'::jsonb) THEN RAISE EXCEPTION 'INVALID_EXPORT_FILTER'; END IF;
+ IF f ? 'sort' AND jsonb_typeof(f->'sort')<>'string' THEN RAISE EXCEPTION 'INVALID_EXPORT_FILTER'; END IF;
+ IF f ? 'limit' AND (jsonb_typeof(f->'limit')<>'number' OR (f->>'limit')!~'^[0-9]+$') THEN RAISE EXCEPTION 'INVALID_EXPORT_FILTER'; END IF;
+ ordering := coalesce(f->>'sort','short_id:asc'); lim := coalesce((f->>'limit')::integer,100000);
+ FOREACH k IN ARRAY ARRAY['last_checked_after','last_success_after'] LOOP
+   IF f ? k THEN PERFORM (f->>k)::timestamptz; END IF;
+ END LOOP;
+ FOREACH k IN ARRAY ARRAY['id','source_id'] LOOP
+   IF f ? k THEN PERFORM (f->>k)::uuid; END IF;
+ END LOOP;
+ PERFORM nodema_node_page(f-'sort'-'limit',ordering,0,lim,36,'{SHORT_ID}','validate');
+ RETURN f||jsonb_build_object('sort',ordering,'limit',lim);
+EXCEPTION WHEN OTHERS THEN
+ IF SQLERRM='INVALID_EXPORT_FORMAT' THEN RAISE EXCEPTION 'INVALID_EXPORT_FORMAT'; END IF;
+ RAISE EXCEPTION 'INVALID_EXPORT_FILTER';
+END;
+$function$;

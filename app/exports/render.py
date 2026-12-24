@@ -3,7 +3,7 @@
 import csv
 import io
 import json
-from datetime import datetime, timedelta
+from datetime import timedelta
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -12,12 +12,16 @@ import yaml
 from app.database.models import CatalogState, NamingRule
 from app.domain import AssetError
 from app.exports.conversion import to_mihomo, to_singbox, to_uri
+from app.exports.surge import surge_name, to_surge
 
 MAX_EXPORT_BYTES = 10_485_760
+# A file outlives a few failed daily checks; clients prefer an older list to none.
+SERVE_FOR = timedelta(days=7)
 FORMATS = {
     "mihomo": ("text/yaml", "yaml"),
     "singbox": ("application/json", "json"),
     "uri": ("text/plain", "txt"),
+    "surge": ("text/plain", "conf"),
     "json": ("application/json", "json"),
     "csv": ("text/csv", "csv"),
 }
@@ -105,12 +109,19 @@ class Renderer:
 
     def append(self, node, identity=None):
         """Add one node; False when this format cannot express it (others still can)."""
+        if self.format == "surge":
+            node = {**node, "name": surge_name(node["name"])}
         # Clients reject duplicate proxy names; never emit one even if a template lacks {SEQ}.
         if node.get("name") in self.names:
             node = {**node, "name": f"{node['name']} {node.get('short_id', self.count)}"}
         proxy = None
-        if self.format in ("mihomo", "singbox", "uri"):
-            convert = {"mihomo": to_mihomo, "singbox": to_singbox, "uri": to_uri}[self.format]
+        convert = {
+            "mihomo": to_mihomo,
+            "singbox": to_singbox,
+            "uri": to_uri,
+            "surge": to_surge,
+        }.get(self.format)
+        if convert:
             try:
                 proxy = convert(identity, node["name"])
             except AssetError as error:
@@ -171,11 +182,7 @@ def render_snapshot(assets, settings, format, filters, at, heartbeat=None):
             dict(filters=json.dumps(filters), at=at, fresh=settings.freshness_hours),
         )
         skipped_ids = set()
-        writer, members, deadline = (
-            Renderer(format),
-            [],
-            at + timedelta(hours=settings.freshness_hours),
-        )
+        writer, members = Renderer(format), []
         offset = 0
         while offset < limit:
             if heartbeat:
@@ -198,10 +205,7 @@ def render_snapshot(assets, settings, format, filters, at, heartbeat=None):
             items = page["items"]
             if not items:
                 break
-            for item in items:
-                members.append(item["id"])
-                success = datetime.fromisoformat(item["last_success_at"])
-                deadline = min(deadline, success + timedelta(hours=settings.freshness_hours))
+            members.extend(item["id"] for item in items)
             if format in ("json", "csv"):
                 for item in items:
                     writer.append(item)
@@ -253,5 +257,5 @@ def render_snapshot(assets, settings, format, filters, at, heartbeat=None):
             "members": [m for m in members if m not in skipped_ids],
             "skipped_unsupported": writer.skipped,
             "catalog_revision": epoch,
-            "valid_until": deadline,
+            "valid_until": at + SERVE_FOR,
         }

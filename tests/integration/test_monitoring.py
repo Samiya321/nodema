@@ -149,7 +149,7 @@ def test_preflight_failure_and_expired_lease_recovery(service, monitor_settings,
         scans._owned(session, run["id"], 0, owner)
 
 
-@pytest.mark.parametrize("format", ["mihomo", "singbox", "uri", "json", "csv"])
+@pytest.mark.parametrize("format", ["mihomo", "singbox", "uri", "surge", "json", "csv"])
 def test_private_exports_freshness_revoke_and_no_internal_fields(
     service, monitor_settings, fixture_bytes, format
 ):

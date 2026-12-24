@@ -11,6 +11,8 @@
 
 **导入格式**：分享链接、Base64 列表、Clash/Mihomo YAML、sing-box JSON，以及 Loon、Surge、Quantumult X 的节点行。Sub-Store 填完整的 `/api/subs` 网址，只取原始内容，不执行上游脚本。
 
+**导出格式**：Clash/Mihomo、节点链接（小火箭、v2rayN）、Surge、sing-box，以及 JSON/CSV 报告。Surge 输出是每行一个节点的列表，在 Surge 里作为策略组的外部列表（`policy-path`）使用；VLESS 需要 Surge iOS 6.0 或 Mac 6.12 以上。Surge 不支持的组合会跳过，例如 Trojan 的 gRPC 和 REALITY。
+
 ## 规则
 
 - 不认识或无法等价转换的参数会保留并参与去重，检测和导出时显示“暂不支持”，不会悄悄删掉参数后硬试。

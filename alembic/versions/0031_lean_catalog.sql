@@ -148,6 +148,7 @@ DECLARE
  bucket text := $q$coalesce(v.quality_grade,CASE WHEN v.status IN ('UP','DEGRADED') THEN 'NONE' ELSE 'OFF' END)$q$;
  per_server boolean := f->'best_per_server' IS NOT DISTINCT FROM 'true'::jsonb;
  per_endpoint boolean := f->'one_per_endpoint' IS NOT DISTINCT FROM 'true'::jsonb;
+ per_country integer;
  compact_fields text[] := ARRAY['id','short_id','name','status','protocol','enabled','node_group','entry_country',
   'exit_country','exit_asn','exit_asn_org','asn_label','org_label','exit_ip','exit_org','exit_region','server_node_count',
   'present_source_count','checked_days','available_days','lifetime_availability','last_checked_at','exit_ip_type',
@@ -181,6 +182,7 @@ BEGIN
      AND val <@ '["S","A","B","C","D","PENDING","NONE","OFF"]'
    WHEN key IN ('min_lifetime_availability','max_peak_loss','min_avail_7d') THEN
      raw ~ '^[0-9]+([.][0-9]+)?$' AND length(raw)<=15 AND raw::numeric<=1
+   WHEN key='max_per_country' THEN raw ~ '^[0-9]{1,3}$' AND raw::integer BETWEEN 1 AND 100
    WHEN key IN ('min_age_days','min_checked_days','min_available_days') THEN raw ~ '^[0-9]{1,15}$'
    WHEN key IN ('max_http_ms','max_current_http_ms','max_peak_rtt_ms') THEN
      raw ~ '^[0-9]+([.][0-9]+)?$' AND length(raw)<=15
@@ -214,15 +216,15 @@ BEGIN
    WHEN key='max_current_http_ms' THEN format('v.current_http_ms<=%s',raw)
    WHEN key='max_http_ms' THEN format('v.http_duration_ms<=%s',raw)
    WHEN key='min_avail_7d' THEN format('v.avail_7d_ratio>=%s',raw)
+   WHEN key IN ('vantage','one_per_endpoint','best_per_server','max_per_country') THEN 'true'
    WHEN key LIKE 'max\_%' THEN format('v.%I<=%s',substr(key,5),raw)
    WHEN key LIKE 'min\_%' THEN format('v.%I>=%s',substr(key,5),raw)
    WHEN key IN ('last_checked_after','last_success_after') THEN
      format('v.%I>=%L::timestamptz',replace(key,'_after','_at'),raw)
-   WHEN key IN ('vantage','one_per_endpoint','best_per_server') THEN 'true'
    ELSE format('v.%I=%L',key,raw) END;
   -- The dashboard counts every grade, then shows only the picked ones; choosing one node
-  -- per server or endpoint has to happen among the picked grades instead.
-  IF key='quality_buckets' AND projection='dashboard' AND NOT per_endpoint
+  -- per server or endpoint, or a few per country, has to happen among the picked grades instead.
+  IF key='quality_buckets' AND projection='dashboard' AND NOT per_endpoint AND NOT f ? 'max_per_country'
     AND NOT (f ? 'fixed_exit_udp' AND per_server) THEN pick := format('bucket=ANY(%L::text[])',ARRAY(SELECT jsonb_array_elements_text(val)));
   ELSE wh := wh || ' AND ' || expression; END IF;
  END LOOP;
@@ -275,6 +277,12 @@ BEGIN
  END IF;
  IF per_endpoint THEN
   base := ' FROM (SELECT DISTINCT ON (v.endpoint_key) v.*' || base || ' ORDER BY v.endpoint_key,' || ord || ') v';
+ END IF;
+
+ per_country := (f->>'max_per_country')::integer;
+ IF per_country IS NOT NULL THEN
+  base := ' FROM (SELECT v.*,row_number() OVER (PARTITION BY v.exit_country ORDER BY ' || ord || ') AS country_rank'
+   || base || ') v WHERE v.country_rank<=' || per_country;
  END IF;
 
  IF projection='ordered_ids' THEN
@@ -505,6 +513,7 @@ CREATE TRIGGER nodema_exports_update AFTER UPDATE ON node_sources
  REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION nodema_node_sources_changed();
 
 -- What is left for the shared trigger: sources (few rows), names and the naming template.
+-- An old display name is harmless, so renaming only asks for a rebuild.
 CREATE OR REPLACE FUNCTION nodema_export_catalog_changed() RETURNS trigger LANGUAGE plpgsql AS $function$
 DECLARE ids uuid[]; unsafe boolean;
 BEGIN
@@ -523,8 +532,42 @@ BEGIN
    SELECT array_agg(node_id) INTO ids FROM node_sources WHERE source_id=OLD.id AND is_present;
    IF ids IS NOT NULL THEN PERFORM nodema_invalidate_exports(ids); END IF;
   END IF;
- ELSIF TG_TABLE_NAME='naming_rules' THEN PERFORM nodema_invalidate_exports(NULL);
  END IF;
  RETURN NULL;
 END
+$function$;
+
+-- New results only make a rebuild worthwhile. The published file keeps serving until its
+-- replacement is ready, so clients never see an outage after the daily check.
+CREATE OR REPLACE FUNCTION nodema_export_publication_changed() RETURNS trigger LANGUAGE plpgsql AS $function$
+BEGIN
+ IF EXISTS (SELECT 1 FROM changed_rows) THEN PERFORM nodema_bump_catalog(); END IF;
+ RETURN NULL;
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION nodema_validate_export(fmt text, f jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+AS $function$
+DECLARE ordering text; lim integer; k text;
+BEGIN
+ IF fmt IS NULL OR fmt NOT IN ('mihomo','singbox','uri','surge','json','csv') THEN RAISE EXCEPTION 'INVALID_EXPORT_FORMAT'; END IF;
+ IF jsonb_typeof(f)<>'object' OR (f ? 'status' AND f->>'status'<>'UP') OR
+ (f ? 'eligible' AND f->'eligible'<>'true'::jsonb) THEN RAISE EXCEPTION 'INVALID_EXPORT_FILTER'; END IF;
+ IF f ? 'sort' AND jsonb_typeof(f->'sort')<>'string' THEN RAISE EXCEPTION 'INVALID_EXPORT_FILTER'; END IF;
+ IF f ? 'limit' AND (jsonb_typeof(f->'limit')<>'number' OR (f->>'limit')!~'^[0-9]+$') THEN RAISE EXCEPTION 'INVALID_EXPORT_FILTER'; END IF;
+ ordering := coalesce(f->>'sort','short_id:asc'); lim := coalesce((f->>'limit')::integer,100000);
+ FOREACH k IN ARRAY ARRAY['last_checked_after','last_success_after'] LOOP
+   IF f ? k THEN PERFORM (f->>k)::timestamptz; END IF;
+ END LOOP;
+ FOREACH k IN ARRAY ARRAY['id','source_id'] LOOP
+   IF f ? k THEN PERFORM (f->>k)::uuid; END IF;
+ END LOOP;
+ PERFORM nodema_node_page(f-'sort'-'limit',ordering,0,lim,36,'{SHORT_ID}','validate');
+ RETURN f||jsonb_build_object('sort',ordering,'limit',lim);
+EXCEPTION WHEN OTHERS THEN
+ IF SQLERRM='INVALID_EXPORT_FORMAT' THEN RAISE EXCEPTION 'INVALID_EXPORT_FORMAT'; END IF;
+ RAISE EXCEPTION 'INVALID_EXPORT_FILTER';
+END;
 $function$;

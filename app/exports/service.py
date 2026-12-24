@@ -230,10 +230,14 @@ class ExportService:
                 or profile.request_revision != job["revision"]
             ):
                 return "SUPERSEDED"
-            if state.revision != rendered["catalog_revision"] or rendered["valid_until"] <= at:
+            if state.revision != rendered["catalog_revision"]:
                 profile.status, profile.requested_at = "PENDING", at
                 profile.lease_owner = profile.lease_until = None
                 return "SUPERSEDED"
+            if not rendered["node_count"] and profile.node_count and not profile.invalidated:
+                # Usually the daily check failed and every result aged out: an empty list
+                # would wipe the client, so the previous file stays until it expires.
+                raise AssetError("EXPORT_WOULD_BE_EMPTY")
             totals = session.execute(
                 sa.select(
                     sa.func.coalesce(sa.func.sum(ExportArtifact.payload_bytes), 0),

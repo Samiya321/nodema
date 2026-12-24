@@ -347,6 +347,33 @@ def test_catalog_changes_rebuild_in_the_background_and_seen_timestamps_do_not(
     assert exports.build_pending()["ready"] == 1
 
 
+def test_failed_daily_checks_never_empty_a_subscription(service, monitor_settings, fixture_bytes):
+    exports, _ = setup(service, monitor_settings, fixture_bytes)
+    profile = exports.create("uri", build=True)
+    identifier = UUID(profile["id"])
+    first = exports.download(identifier, profile["token"])[0]
+    with service.sessions.begin() as session:
+        session.execute(
+            sa.text(
+                "UPDATE node_current_status SET last_checked_at=now()-interval '3 days',"
+                "last_success_at=now()-interval '3 days'"
+            )
+        )
+    assert exports.build_pending()["failed"] == 1
+    current = exports.get(identifier)
+    assert current["serving"] and current["error_code"] == "EXPORT_WOULD_BE_EMPTY"
+    assert exports.download(identifier, profile["token"])[0] == first != b""
+    assert exports.build_pending() == {"ready": 0, "failed": 0, "superseded": 0}
+    with service.sessions.begin() as session:  # a week without any working check
+        session.execute(sa.text("UPDATE export_artifacts SET valid_until=now()"))
+    assert not exports.get(identifier)["serving"]
+    with service.sessions.begin() as session:
+        session.execute(
+            sa.text("UPDATE node_current_status SET last_checked_at=now(),last_success_at=now()")
+        )
+    assert exports.build_pending()["ready"] == 1 and exports.get(identifier)["serving"]
+
+
 def test_concurrent_builders_and_profile_quota_are_serialized(
     service, monitor_settings, monkeypatch
 ):

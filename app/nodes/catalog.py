@@ -61,6 +61,7 @@ FILTER_KEYS = {
     "stable_exit",
     "fixed_exit_udp",
     "one_per_endpoint",
+    "max_per_country",
     "best_per_server",
     "udp",
 }
