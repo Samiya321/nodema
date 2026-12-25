@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { handle } from "../dist/index.js";
+import { memoryLoginGuard } from "./login-guard-stub.mjs";
 
 const origin = "https://dashboard.example";
 const env = {
   ADMIN_PASSWORD: "synthetic-admin-key-for-browser-tests",
+  SESSION_KEY: "synthetic-session-key-for-browser-tests",
+  LOGIN_GUARD: memoryLoginGuard(),
   MONITOR_TOKEN: "synthetic-monitor-key-for-browser-tests",
 };
 const authorization = `Bearer ${env.ADMIN_PASSWORD}`;

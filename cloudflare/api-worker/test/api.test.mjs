@@ -8,6 +8,7 @@ import { Client } from "pg";
 import { handle } from "../dist/index.js";
 import { cronTick, probeTick, runScheduled } from "../dist/schedule.js";
 import { withName } from "../dist/share.js";
+import { memoryLoginGuard } from "./login-guard-stub.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const rawUrl = process.env.TEST_DATABASE_URL;
@@ -21,6 +22,8 @@ const env = {
   ENCRYPTION_KEY_ID: "test-v1",
   ENCRYPTION_KEY_B64: Buffer.alloc(32, "E").toString("base64"),
   ADMIN_PASSWORD: "synthetic-worker-admin-password-long-enough",
+  SESSION_KEY: "synthetic-worker-session-key-long-enough",
+  LOGIN_GUARD: memoryLoginGuard(),
   MONITOR_TOKEN: "synthetic-read-only-monitor-token",
   NAME_TEMPLATE: "{FLAG}{ROUTE}|{OPERATOR} {SEQ}{VARIANT}",
   FRESHNESS_HOURS: "36",

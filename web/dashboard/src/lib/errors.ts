@@ -54,6 +54,7 @@ export const ERRORS: Record<string, string> = {
   DATABASE_OR_SCHEMA_UNAVAILABLE: "数据库或数据结构暂不可用，请稍后重试。",
   ADMIN_TOKEN_REQUIRED: "服务端尚未配置管理员密钥。",
   INVALID_ADMIN_TOKEN: "管理员密钥有误，请重新输入。",
+  LOGIN_LOCKED: "输错次数太多，已暂时锁定。请 15 分钟后再试；如果仍然锁定，最多等 6 小时。",
   SESSION_ORIGIN_REQUIRED: "无法验证登录来源，请从节点台页面重试。",
   OPERATION_FAILED: "操作失败，请稍后重试。",
   // Source/scan outcomes shown in tables

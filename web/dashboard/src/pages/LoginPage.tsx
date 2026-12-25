@@ -104,9 +104,9 @@ export function LoginPage({
                   type={showToken ? "text" : "password"}
                   className="input has-prefix has-suffix"
                   required
-                  minLength={24}
+                  minLength={7}
                   autoComplete="current-password"
-                  placeholder="输入管理员密钥（至少 24 位）"
+                  placeholder="输入管理员密钥（至少 7 位）"
                   aria-invalid={invalid || undefined}
                   aria-describedby="login-hint"
                   value={token}

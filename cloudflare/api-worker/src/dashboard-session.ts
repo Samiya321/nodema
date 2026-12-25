@@ -5,9 +5,17 @@ const COOKIE_NAME = "__Host-nodema_session";
 const LIFETIME = 8 * 60 * 60;
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
-function signature(password: string, origin: string, payload: string): Buffer {
-  return createHmac("sha256", password)
-    .update(`nodema:dashboard-session:v1\n${origin}\n${payload}`)
+export interface SessionSecrets {
+  key: string;
+  password: string;
+}
+
+// Signed with a separate long key: a cookie signed with a short password would let
+// anyone test guesses without passing the login limit. The password is part of the
+// message so that changing it still ends every session.
+function signature({ key, password }: SessionSecrets, origin: string, payload: string): Buffer {
+  return createHmac("sha256", key)
+    .update(`nodema:dashboard-session:v2\n${origin}\n${password}\n${payload}`)
     .digest();
 }
 
@@ -15,15 +23,15 @@ export function sessionCookie(value: string, clear = false): string {
   return `${COOKIE_NAME}=${value}; Path=/; Secure; HttpOnly; SameSite=Strict${clear ? "; Max-Age=0" : ""}`;
 }
 
-export function issueSession(password: string, origin: string) {
+export function issueSession(secrets: SessionSecrets, origin: string) {
   const payload = `${nowSeconds() + LIFETIME}.${token()}`;
   return {
-    cookie: sessionCookie(`${payload}.${signature(password, origin, payload).toString("base64url")}`),
+    cookie: sessionCookie(`${payload}.${signature(secrets, origin, payload).toString("base64url")}`),
     expiresIn: LIFETIME,
   };
 }
 
-export function sessionSeconds(request: Request, password: string, origin: string): number {
+export function sessionSeconds(request: Request, secrets: SessionSecrets, origin: string): number {
   const parts = (request.headers.get("Cookie") ?? "")
     .split(";")
     .map((part) => part.trim())
@@ -36,6 +44,6 @@ export function sessionSeconds(request: Request, password: string, origin: strin
   const expiresIn = Number(payload.split(".")[0]) - nowSeconds();
   if (expiresIn <= 0 || expiresIn > LIFETIME) return 0;
   const received = Buffer.from(supplied);
-  const expected = Buffer.from(signature(password, origin, payload).toString("base64url"));
+  const expected = Buffer.from(signature(secrets, origin, payload).toString("base64url"));
   return timingSafeEqual(received, expected) ? expiresIn : 0;
 }

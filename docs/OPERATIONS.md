@@ -52,7 +52,7 @@ GitHub Secrets：
 
 GitHub Variables：`ECHO_URL`、`ENCRYPTION_KEY_ID`、`NODEMA_DATABASE_VIA_SSH`，以及 `app/config.py` 里检测参数的同名大写变量（以工作流里引用的为准）。
 
-Worker Secrets：`ADMIN_PASSWORD`、`GITHUB_DISPATCH_TOKEN`（只需本仓库 Actions 写权限）、`MONITOR_TOKEN`。
+Worker Secrets：`ADMIN_PASSWORD`（至少 7 位，输错会锁定）、`SESSION_KEY`（登录会话签名，长随机值，换掉只会让人重新登录）、`GITHUB_DISPATCH_TOKEN`（只需本仓库 Actions 写权限）、`MONITOR_TOKEN`。
 
 ## 手动运行
 

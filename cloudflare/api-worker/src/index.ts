@@ -16,6 +16,19 @@ import { runScheduled } from "./schedule.js";
 import { handleSources } from "./sources-api.js";
 
 const SCHEMA_REVISION = "0031_lean_catalog";
+const MIN_PASSWORD_LENGTH = 7;
+const MIN_KEY_LENGTH = 24;
+
+async function passwordMatches(request: Request, env: Env, provided: string): Promise<boolean> {
+  // Scanners sending no password or Basic credentials must not lock the owner out.
+  if (!provided) return false;
+  const correct = await equal(provided, env.ADMIN_PASSWORD);
+  const address = request.headers.get("CF-Connecting-IP") ?? "unknown";
+  if (!(await env.LOGIN_GUARD.getByName("admin").attempt(address, correct)))
+    throw new SafeError("LOGIN_LOCKED", 429);
+  return correct;
+}
+
 export async function handle(
   request: Request,
   env: Env,
@@ -35,8 +48,8 @@ export async function handle(
     const subscription = /^\/subscriptions\/([^/]+)$/.exec(path);
     if (!subscription) {
       const authorization = request.headers.get("Authorization");
-      const provided = authorization?.replace(/^Bearer /i, "") ?? "";
-      const password = env.ADMIN_PASSWORD;
+      const provided = /^Bearer (.+)$/i.exec(authorization ?? "")?.[1] ?? "";
+      const secrets = { key: env.SESSION_KEY, password: env.ADMIN_PASSWORD };
       const sameOrigin = () => {
         if (request.headers.get("Origin") !== url.origin)
           throw new SafeError("SESSION_ORIGIN_REQUIRED", 403);
@@ -47,30 +60,33 @@ export async function handle(
         response.headers.set("Set-Cookie", sessionCookie("", true));
         return response;
       }
-      if (!password || password.length < 24)
+      if (
+        (secrets.password?.length ?? 0) < MIN_PASSWORD_LENGTH ||
+        (secrets.key?.length ?? 0) < MIN_KEY_LENGTH
+      )
         throw new SafeError("ADMIN_TOKEN_REQUIRED", 503);
       if (path === "/api/session") {
         if (method === "POST") {
           sameOrigin();
-          if (!(await equal(provided, password)))
+          if (!(await passwordMatches(request, env, provided)))
             throw new SafeError("INVALID_ADMIN_TOKEN", 401);
-          const session = issueSession(password, url.origin);
+          const session = issueSession(secrets, url.origin);
           const response = json({ authenticated: true, expires_in: session.expiresIn });
           response.headers.set("Set-Cookie", session.cookie);
           return response;
         }
         if (method === "GET") {
-          const expiresIn = sessionSeconds(request, password, url.origin);
+          const expiresIn = sessionSeconds(request, secrets, url.origin);
           if (!expiresIn) throw new SafeError("AUTHENTICATION_REQUIRED", 401);
           return json({ authenticated: true, expires_in: expiresIn });
         }
         return json({ error_code: "METHOD_NOT_ALLOWED" }, 405);
       }
       const monitor = path === "/api/ops/heartbeat" && method === "GET" &&
-        (env.MONITOR_TOKEN?.length ?? 0) >= 24 && await equal(provided, env.MONITOR_TOKEN);
-      const browser = authorization === null && sessionSeconds(request, password, url.origin);
+        (env.MONITOR_TOKEN?.length ?? 0) >= MIN_KEY_LENGTH && await equal(provided, env.MONITOR_TOKEN);
+      const browser = authorization === null && sessionSeconds(request, secrets, url.origin);
       if (browser && method !== "GET" && method !== "HEAD") sameOrigin();
-      if (!browser && !monitor && !(authorization && await equal(provided, password)))
+      if (!browser && !monitor && !(authorization && await passwordMatches(request, env, provided)))
         throw new SafeError("AUTHENTICATION_REQUIRED", 401);
     }
     if (path === "/api/overview/recovery" && method === "GET")

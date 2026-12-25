@@ -1,6 +1,6 @@
 {
   "$schema":"./node_modules/wrangler/config-schema.json",
-  "name":"nodema-api","main":"src/index.ts","compatibility_date":"2026-11-07",
+  "name":"nodema-api","main":"src/entry.ts","compatibility_date":"2026-11-07",
   "compatibility_flags":["nodejs_compat"],
   "observability":{"redact_query_string":true,"logs":{"enabled":true,"invocation_logs":false}},
   "triggers":{"crons":["30 * * * *","17 20 * * *"]},
@@ -9,5 +9,7 @@
   "vars":{"FRESHNESS_HOURS":"36",
     "NAME_TEMPLATE":"{FLAG}{ROUTE}|{OPERATOR} {SEQ}{VARIANT}",
     "GITHUB_REPOSITORY":"Samiya321/nodema","GITHUB_WORKFLOW_REF":"main"},
-  "secrets":{"required":["ADMIN_PASSWORD","GITHUB_DISPATCH_TOKEN","MONITOR_TOKEN"]}
+  "durable_objects":{"bindings":[{"name":"LOGIN_GUARD","class_name":"LoginGuard"}]},
+  "exports":{"LoginGuard":{"type":"durable-object","storage":"sqlite"}},
+  "secrets":{"required":["ADMIN_PASSWORD","SESSION_KEY","GITHUB_DISPATCH_TOKEN","MONITOR_TOKEN"]}
 }
